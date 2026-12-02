@@ -11,6 +11,10 @@
 --  Consequence : sync_val arrive TROU_US apres la vraie fin de la synchro, ce qui
 --  est compense dans "luminance" (palier raccourci de TROU_US).
 --
+--  * Unite de temps : le "tick" recu sur tick_1us (1 us a la vitesse x1,
+--    1/k us a la vitesse x k). Toutes les durees ci-dessous sont en ticks :
+--    elles restent justes quel que soit le facteur de vitesse.
+--
 --  * sync_image : impulsion a la fin d'une synchro TRES longue (>= LONG_US).
 --               C'est l'en-tete VIS envoye avant chaque image Robot (~300 ms de
 --               tonalites 1100/1200/1300 Hz, toutes dans la plage ci-dessous) suivi

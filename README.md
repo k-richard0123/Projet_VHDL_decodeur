@@ -2,6 +2,8 @@
 
 Décodeur **SSTV** (Slow Scan TeleVision) sur FPGA : la carte **Nexys A7 / Nexys 4** écoute un son avec son micro intégré, reconnaît une image codée en SSTV (modes **Robot 8** et **Robot 36**) et l'affiche sur un écran VGA, en niveaux de gris ou en couleur.
 
+Le son peut être envoyé à vitesse normale ou **accéléré ×2 ou ×4**, ce qui divise d'autant le temps d'attente (Robot 36 : 36 s → 18 s → 9 s).
+
 Le dossier `html/` contient un **émetteur** : une page web (et un programme C) qui transforme n'importe quelle image en son SSTV, à jouer devant la carte.
 
 ```
@@ -14,11 +16,13 @@ Le dossier `html/` contient un **émetteur** : une page web (et un programme C) 
 
 1. [Principe du SSTV](#1-principe-du-sstv)
 2. [Architecture du décodeur](#2-architecture-du-décodeur)
-3. [Compiler et programmer la carte (Vivado)](#3-compiler-et-programmer-la-carte-vivado)
-4. [Utiliser la carte : boutons, switchs, LEDs](#4-utiliser-la-carte--boutons-switchs-leds)
-5. [Générer le son d'une image : la page HTML](#5-générer-le-son-dune-image--la-page-html)
-6. [Variante en ligne de commande (programme C)](#6-variante-en-ligne-de-commande-programme-c)
-7. [Organisation des fichiers](#7-organisation-des-fichiers)
+3. [Les vitesses ×2 et ×4](#3-les-vitesses-2-et-4)
+4. [Compiler et programmer la carte (Vivado)](#4-compiler-et-programmer-la-carte-vivado)
+5. [Utiliser la carte : boutons, switchs, LEDs](#5-utiliser-la-carte--boutons-switchs-leds)
+6. [Générer le son d'une image : la page HTML](#6-générer-le-son-dune-image--la-page-html)
+7. [Variante en ligne de commande (programme C)](#7-variante-en-ligne-de-commande-programme-c)
+8. [Simulation](#8-simulation)
+9. [Organisation des fichiers](#9-organisation-des-fichiers)
 
 ---
 
@@ -59,7 +63,7 @@ En Robot 36, chaque ligne transporte la luminance **Y** complète mais **une seu
 - séparateur à **1500 Hz** → ligne paire → **R−Y (Cr)** ;
 - séparateur à **2300 Hz** → ligne impaire → **B−Y (Cb)**.
 
-La chrominance manquante est reprise de la ligne précédente. La couleur est donc partagée entre deux lignes.
+La chrominance manquante est reprise de la ligne précédente. La couleur est donc partagée entre deux lignes
 
 ---
 
@@ -84,11 +88,53 @@ Tout le design tourne sur **une seule horloge à 100 MHz**. Les cadences lentes 
 | — | `toplvl.vhd` | Top : choix gris/couleur, compteur de lignes, adresse VRAM = `ligne × 320 + colonne`. En Robot 8, chaque pixel est écrit en **2 × 2** pour remplir l'écran. |
 | 3 | `vram.vhd` | RAM double port 320 × 240 × 12 bits (écriture par le décodeur, lecture par le VGA). Écran blanc au démarrage. |
 | 4 | `VGAcontroler.vhd`, `VGAdisplay.vhd` | Affichage en 640 × 480 à 60 Hz : chaque pixel de l'image est doublé (×2 en largeur et en hauteur). |
-| — | `debug_carte.vhd` | LEDs et afficheur 7 segments d'aide au réglage (voir §4). |
+| — | `debug_carte.vhd` | LEDs et afficheur 7 segments d'aide au réglage (voir §5). |
 
 ---
 
-## 3. Compiler et programmer la carte (Vivado)
+## 3. Les vitesses ×2 et ×4
+
+### Le principe
+
+Pour aller k fois plus vite (k = 2 ou 4), le son est **accéléré** : toutes les durées sont divisées par k et **toutes les fréquences multipliées par k**. C'est exactement le son normal lu en avance rapide.
+
+| Vitesse | Robot 8 | Robot 36 | Synchro | Noir → blanc |
+|---|---|---|---|---|
+| ×1 | 7,9 s | 36 s | 1200 Hz | 1500 → 2300 Hz |
+| ×2 | 4 s | 18 s | 2400 Hz | 3000 → 4600 Hz |
+| ×4 | 2 s | 9 s | 4800 Hz | 6000 → 9200 Hz |
+
+*(durées de l'image seule ; le `.wav` contient en plus l'en-tête et 2 × 0,5 s de silence)*
+
+**Pourquoi accélérer tout le son, et pas seulement raccourcir les pixels ?** Le décodeur lit la couleur d'un pixel en mesurant la **période** du son. En Robot 36, un pixel de luminance (275 µs) dure déjà moins qu'une période (526 µs à 1900 Hz). Si on raccourcissait les pixels sans monter les fréquences, chaque mesure couvrirait 4 à 8 pixels et l'image deviendrait floue. En montant les fréquences du même facteur, il y a toujours autant de périodes par pixel qu'en ×1 : la netteté est conservée.
+
+**Pourquoi seulement des puissances de 2 ?** Le tick du décodeur vaut 100/k cycles d'horloge : 100, 50 ou 25 cycles, une division exacte. Côté logiciel, 44 100 / 4 = 11 025 Hz, une fréquence d'échantillonnage standard.
+
+### Ce qui change dans le décodeur
+
+L'idée : si le décodeur **compte le temps k fois plus vite**, un son accéléré ×k lui semble identique au son normal. Toutes les constantes (seuils de période, durées, table de gris) restent les mêmes.
+
+- **`toplvl.vhd`** produit un nouveau tick, `tick_t`, toutes les **1/k µs** (100, 50 ou 25 cycles), à la place de `tick_1us`, pour `perio_metre` et `detec_sync`. Un son à 1900×k Hz donne donc toujours T = 526 « ticks ».
+- **`perio_metre.vhd`** et **`detec_sync.vhd`** ne changent pas : ils comptent en ticks. Le passe-bas de `perio_metre`, calculé par tick, voit sa coupure passer automatiquement de 2,5 kHz à 5 kHz (×2) puis à 10 kHz (×4). Sans cela, il écraserait les sons aigus.
+- **`luminance.vhd`** et **`chrominance.vhd`** comptent les durées en cycles de 100 MHz. Ils reçoivent une entrée `pas` = k et leur compteur avance de k à chaque cycle au lieu de 1. Quand une durée est atteinte, le dépassement est conservé (`timer <= timer + pas - DUREE`) : aucune dérive, même pour 137,5 µs qui n'est pas un multiple de 4.
+- **`debug_carte.vhd`** garde la vraie microseconde (`tick_1us`) pour faire clignoter les LEDs. L'afficheur montre T **en ticks**, donc les repères 833 / 666 / 526 / 434 restent valables à toutes les vitesses.
+- **`PDC_sig16.vhd`**, la VRAM et le VGA ne changent pas. Le filtre du micro laisse passer 9,2 kHz (atténuation d'environ 2 dB). Son retard (environ 27 µs) s'applique à la fois à la synchro et aux pixels, donc il se compense.
+- **Changer de vitesse efface l'écran** et ramène l'écriture en haut, comme BTNC.
+
+### Ce qu'on perd en vitesse
+
+Comme le tick raccourcit avec la vitesse, l'écart noir/blanc vaut toujours 232 ticks : la table de gris garde sa finesse. Ce qui se dégrade, c'est la **précision de chaque mesure**. Le micro fournit un échantillon toutes les 0,42 µs (2,38 MHz), et c'est le pas avec lequel on repère un passage par zéro. Ce pas vaut 0,4 tick en ×1, 0,8 en ×2 et 1,7 en ×4.
+
+| | ×1 | ×2 | ×4 |
+|---|---|---|---|
+| Incertitude sur un passage par zéro (en ticks) | 0,4 | 0,8 | 1,7 |
+| Erreur moyenne en simulation (Robot 8, son faible) | 1 / 256 | 2 / 256 | 4 / 256 |
+
+Le VGA n'affiche que **16 niveaux** par couleur (4 bits), soit un pas de 16 sur 256 : une erreur de 4 reste presque invisible. La vraie limite est **acoustique** : à 9,2 kHz le son est très aigu, certains haut-parleurs de téléphone faiblissent, et la longueur d'onde (3,7 cm) rend le signal sensible aux réflexions. Il faut coller le haut-parleur au micro et ne plus le bouger. Le micro de la carte est donné jusqu'à 15 kHz : un ×8 (jusqu'à 18,4 kHz) n'est donc pas proposé.
+
+---
+
+## 4. Compiler et programmer la carte (Vivado)
 
 1. **Créer un projet** Vivado (*RTL Project*), carte **Nexys A7-100T** (FPGA `xc7a100tcsg324-1`).
 2. **Design Sources** : ajouter tous les `.vhd` de `source/` **sauf** `tb.vhd` et `tb_chaine_gris.vhd`.
@@ -102,7 +148,7 @@ Branchements : câble USB (alimentation et programmation) et écran sur le port 
 
 ---
 
-## 4. Utiliser la carte : boutons, switchs, LEDs
+## 5. Utiliser la carte : boutons, switchs, LEDs
 
 ### Boutons
 
@@ -116,10 +162,22 @@ Branchements : câble USB (alimentation et programmation) et écran sur le port 
 | Switch | Bas (0) | Haut (1) |
 |---|---|---|
 | **SW14** : mode | **Robot 8** (160 × 120, affiché en 2 × 2, toujours N&B) | **Robot 36** (320 × 240) |
+| **SW12** : vitesse ×4 | — | Son accéléré **×4** (prioritaire sur SW11) |
+| **SW11** : vitesse ×2 | — | Son accéléré **×2** (si SW12 en bas) |
 | **SW13** : couleur | Niveaux de gris | **Couleur** (en Robot 36 seulement) |
-| **SW15** : mode libre | Normal : chaque ligne démarre sur une synchro détectée | Ignore la synchro et lance une ligne toutes les 66,7 ms (R8) ou 150 ms (R36). Sert à vérifier que le son est bien converti en gris même si la synchro n'est pas détectée. |
+| **SW15** : mode libre | Normal : chaque ligne démarre sur une synchro détectée | Ignore la synchro et lance une ligne toutes les 66,7 ms (R8) ou 150 ms (R36), divisées par la vitesse. Sert à vérifier que le son est bien converti en gris même si la synchro n'est pas détectée. |
 | **SW1-SW0** : hystérésis | voir ci-dessous | |
 | **SW2** : front micro | Normal (lecture sur front montant) | Lecture sur front descendant (débogage du micro) |
+
+**Vitesse (SW12, SW11)** : elle doit correspondre à celle du son émis.
+
+| SW12 | SW11 | Vitesse | LED6 | LED5 |
+|---|---|---|---|---|
+| bas | bas | ×1 (SSTV standard) | éteinte | éteinte |
+| bas | haut | ×2 | éteinte | allumée |
+| haut | indifférent | ×4 | allumée | éteinte |
+
+Changer la vitesse efface l'écran.
 
 **Seuil d'hystérésis (SW1, SW0)** :
 
@@ -139,20 +197,21 @@ Branchements : câble USB (alimentation et programmation) et écran sur le port 
 | LED2 | Du **1200 Hz** est entendu. |
 | LED3 | Synchro **validée** (reste allumée 1 s). |
 | LED4 | Des pixels sont écrits dans la VRAM. |
+| LED5 / LED6 | Vitesse ×2 / ×4 sélectionnée. |
 | LED8 à LED15 | **Vu-mètre** du micro (LED8 ≥ 128 … LED15 ≥ 16384). Il faut **au moins LED9-LED10 allumées** pour un décodage fiable. |
 
 ### Afficheur 7 segments
 
-- **4 chiffres de droite** : période mesurée **T en µs**. Repères : 833 = 1200 Hz (synchro), 666 = 1500 Hz (noir), 526 = 1900 Hz, 434 = 2300 Hz (blanc).
+- **4 chiffres de droite** : période mesurée **T en ticks** (1 tick = 1 µs en ×1, 0,5 µs en ×2, 0,25 µs en ×4). Les repères sont les mêmes à toutes les vitesses : 833 = synchro, 666 = noir, 526 = gris moyen, 434 = blanc.
 - **3 chiffres de gauche** : numéro de la **ligne** en cours d'écriture (0 à 239).
 
 ### Procédure type
 
 1. Programmer la carte : l'écran devient blanc.
-2. Choisir le mode avec **SW14** (et **SW13** pour la couleur), en accord avec le mode du son émis.
+2. Choisir le mode avec **SW14** (et **SW13** pour la couleur), puis la vitesse avec **SW12 / SW11**, en accord avec le son émis.
 3. Laisser SW15 en bas, et SW1, SW0, SW2 en bas.
 4. Appuyer sur **BTNC** pour repartir d'un écran propre.
-5. Lancer le son SSTV (§5) sur un téléphone ou un PC, haut-parleur **à quelques centimètres du micro** de la carte, dans une pièce calme.
+5. Lancer le son SSTV (§6) sur un téléphone ou un PC, haut-parleur **à quelques centimètres du micro** de la carte, dans une pièce calme.
 6. Pendant l'en-tête (1900 Hz), l'afficheur doit indiquer ≈ 526. Ensuite LED2 et LED3 clignotent à chaque ligne, le compteur de lignes défile, et l'image se dessine.
 
 ### Dépannage
@@ -163,12 +222,14 @@ Branchements : câble USB (alimentation et programmation) et écran sur le port 
 | T affiché instable, image très bruitée | Bruit ambiant ou volume saturé : réduire le volume, essayer un seuil plus grand (`10` ou `11`). |
 | LED2 jamais allumée | Le 1200 Hz n'est pas vu : vérifier le vu-mètre, puis tester avec **SW15 en haut** pour voir si les niveaux de gris arrivent quand même. |
 | Image en biais ou décalée | Synchro manquée sur certaines lignes : améliorer le signal (volume, distance), vérifier que le **mode du son** correspond à **SW14**. |
+| Rien ne se passe, T affiché très petit ou très grand | La **vitesse** du son ne correspond pas à SW12 / SW11 : un son ×4 lu en ×1 affiche T ≈ 130 à 210 ; un son ×1 lu en ×4 affiche T ≈ 1700 à 3300. |
+| Ça marche en ×1 mais pas en ×4 | Problème acoustique : coller le haut-parleur au micro, baisser un peu le volume, essayer un autre haut-parleur (PC plutôt que téléphone), ou passer en ×2. |
 | L'image ne commence pas en haut | L'en-tête VIS n'a pas été entendu (son lancé en cours de route) : appuyer sur **BTNC** et relancer le son depuis le début. |
 | Couleurs fausses | Vérifier SW14 en haut et SW13 en haut, et que le son est bien en **Robot 36 couleur**. Les deux premières lignes peuvent être fausses (Cr ou Cb pas encore reçu). |
 
 ---
 
-## 5. Générer le son d'une image : la page HTML
+## 6. Générer le son d'une image : la page HTML
 
 `html/sstv_station.html` est une page autonome : **tout se calcule dans le navigateur**, sans installation ni serveur. Elle sert à la fois d'**émetteur** (image → son) et de **récepteur** logiciel (son → image), ce qui permet de vérifier un son avant de l'envoyer à la carte.
 
@@ -188,9 +249,10 @@ La page fonctionne hors ligne. Seule la police d'affichage vient d'Internet : sa
    - *Image entière* : toute l'image, bandes noires si le format ne correspond pas ;
    - *Remplir (rogner)* : remplit le cadre et coupe ce qui dépasse ;
    - *Étirer* : déforme l'image pour remplir le cadre.
-3. **Échantillonnage** : laisser **44100 Hz**.
-4. **Choisir une image…**, ou glisser-déposer une image sur la page, ou cliquer sur **Mire d'exemple** pour un premier test.
-5. Le son est généré. Deux possibilités :
+3. **Vitesse** : ×1, ×2 ou ×4, la même que sur la carte (SW12 / SW11). Le fichier s'appelle alors par exemple `photo_r36_x4.wav`, et la page affiche la durée et la plage de fréquences.
+4. **Échantillonnage** : laisser **44100 Hz**. En ×2, il faut au moins 22 050 Hz et en ×4 au moins 44 100 Hz : la page relève le réglage automatiquement si besoin.
+5. **Choisir une image…**, ou glisser-déposer une image sur la page, ou cliquer sur **Mire d'exemple** pour un premier test.
+6. Le son est généré. Deux possibilités :
    - **Enregistrer le .wav** et le lire sur un téléphone ou un PC posé devant la carte ;
    - ou lire directement le son depuis la page, avec les haut-parleurs du PC.
 
@@ -201,15 +263,18 @@ La page fonctionne hors ligne. Seule la police d'affichage vient d'Internet : sa
 - **Décoder ce signal →** : envoie directement le son généré au récepteur de la page.
 - **Ouvrir un audio…** : décode un fichier `.wav`, `.mp3`, `.ogg`, etc.
 - **Détection du mode** : *Automatique (code VIS)* lit le mode dans l'en-tête ; on peut aussi forcer un mode.
+- **Vitesse** : *Automatique* essaie ×1, ×2 et ×4 en parallèle et garde celle dont l'en-tête est valide (indiquée dans le journal, par exemple « VIS 2, vitesse ×4 »). On peut aussi imposer une vitesse.
 - **Décoder** (rapide) ou **Lire et décoder** (en temps réel, avec le son).
 - **Micro** : décode ce qu'entend le micro du PC (le navigateur demande l'autorisation). C'est pratique pour tester un son joué par un téléphone.
 - **Enregistrer l'image** : exporte le résultat en PNG.
 
 Si le récepteur de la page décode bien le `.wav`, mais pas la carte, le problème vient de la partie acoustique ou FPGA et non du son.
 
+**Comment la page gère la vitesse.** Un son accéléré ×k échantillonné à 44 100 Hz contient exactement les mêmes échantillons que le son normal échantillonné à 44 100 / k Hz. La page encode donc le son normal à 11 025 Hz (pour ×4) et écrit 44 100 Hz dans l'en-tête du `.wav`. À la réception, elle décode à 44 100 / k Hz. Le cœur de l'encodeur et du décodeur n'a pas changé. Les spectrogrammes sont tracés à l'échelle « normale », et leurs étiquettes affichent les fréquences réelles.
+
 ---
 
-## 6. Variante en ligne de commande (programme C)
+## 7. Variante en ligne de commande (programme C)
 
 `html/sstv_robot_1.c` fait la même chose que l'émetteur de la page, mais en ligne de commande. Il produit un `.wav` à partir d'une image (JPG, PNG, BMP…).
 
@@ -227,6 +292,7 @@ gcc -O2 -Wall -o sstv_robot sstv_robot_1.c -lm
 ./sstv_robot -m r36 photo.jpg photo_r36.wav     # Robot 36 couleur (défaut)
 ./sstv_robot -m r8bw photo.jpg photo_r8.wav     # Robot 8 N&B
 ./sstv_robot -m r36 -f crop -p apercu.ppm photo.jpg sortie.wav
+./sstv_robot -m r36 -k 4 photo.jpg photo_r36_x4.wav   # Robot 36 couleur, 4x plus rapide
 ```
 
 | Option | Valeurs |
@@ -236,11 +302,29 @@ gcc -O2 -Wall -o sstv_robot sstv_robot_1.c -lm
 | `-r` | fréquence d'échantillonnage (défaut 44100) |
 | `-v` | volume 0.0 à 1.0 (défaut 0.8) |
 | `-p` | enregistre aussi l'image redimensionnée en `.ppm` |
+| `-k` | vitesse `1` (défaut), `2` ou `4`. Il faut `-r` ≥ 22050 en ×2 et ≥ 44100 en ×4. |
 | `-h` | aide |
 
 ---
 
-## 7. Organisation des fichiers
+## 8. Simulation
+
+`tb_chaine_gris.vhd` simule toute la chaîne (faux micro PDM → `PDC_sig16` → `perio_metre` → `detec_sync` → `luminance`) sur une ligne Robot 8 en dégradé, et vérifie le gris de chaque pixel. Le générique **`VITESSE`** (1, 2 ou 4) accélère le son et règle le décodeur comme dans `toplvl`.
+
+- **Vivado** : *Simulation Settings* → *Generics/Parameters* → `VITESSE=4`, puis *Run Simulation* et `run 100 ms`.
+- **GHDL** (dans `source/`) :
+
+```bash
+ghdl -a --std=08 rom_gris.vhd PDC_sig16.vhd perio_metre.vhd detec_sync.vhd luminance.vhd tb_chaine_gris.vhd
+ghdl -e --std=08 tb_chaine_gris
+ghdl -r --std=08 tb_chaine_gris -gVITESSE=4
+```
+
+La simulation s'arrête d'elle-même sur « Simulation terminee » (signalé comme un *failure* : c'est normal). Résultats obtenus : erreur moyenne de 1, 2 et 4 niveaux de gris sur 256 pour ×1, ×2 et ×4.
+
+---
+
+## 9. Organisation des fichiers
 
 ```
 Decodeur_VHDL/
@@ -259,11 +343,12 @@ Decodeur_VHDL/
 │   ├── VGAcontroler.vhd         balayage VGA 640×480 @ 60 Hz
 │   ├── VGAdisplay.vhd           VRAM + contrôleur VGA
 │   ├── debug_carte.vhd          LEDs + 7 segments
-│   ├── tb.vhd, tb_chaine_gris.vhd   bancs de test
+│   ├── tb_chaine_gris.vhd       banc de test de la chaîne (générique VITESSE)
+│   ├── tb.vhd                   banc de test de multiplex_gris_couleur
 │   ├── nexys4.xdc               contraintes utilisées
 │   └── Nexys-A7-100T-Master.xdc référence Digilent (non utilisée)
 └── html/                        ← émetteur / récepteur SSTV
     ├── sstv_station.html        page web autonome
-    ├── sstv_robot_1.c           encodeur en ligne de commande
+    ├── sstv_robot_1.c           encodeur en ligne de commande (option -k)
     └── stb_image_1.h            bibliothèque de lecture d'images
 ```

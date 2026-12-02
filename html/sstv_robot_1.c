@@ -25,6 +25,9 @@
  *   -r TAUX   fréquence d'échantillonnage en Hz (défaut 44100)
  *   -v VOL    amplitude 0.0–1.0 (défaut 0.8)
  *   -p FICH   enregistre aussi l'image redimensionnée en .ppm (aperçu)
+ *   -k K      vitesse 1, 2 ou 4 (défaut 1) : durées divisées par K et
+ *             fréquences multipliées par K (son K fois plus court).
+ *             Le décodeur FPGA doit être réglé sur la même vitesse (SW11/SW12).
  *   -h        aide
  *
  * Références de timing : J.L. Barber, "Proposal for SSTV Mode Specifications"
@@ -116,14 +119,18 @@ static int wav_close(Wav *w)
     return fclose(w->f);
 }
 
-/* Émet une fréquence pendant 'ms' millisecondes.
+/* Facteur de vitesse (option -k) : 1, 2 ou 4 */
+static double g_k = 1.0;
+
+/* Émet une fréquence pendant 'ms' millisecondes (durées de la norme ;
+ * avec -k, la durée réelle est ms/K et la fréquence réelle freq*K).
  * Le temps est accumulé en virgule flottante : aucune dérive de timing
  * même si la durée d'un pixel n'est pas un nombre entier d'échantillons. */
 static void tone(Wav *w, double freq, double ms)
 {
-    w->t_target += ms * (double)w->rate / 1000.0;
+    w->t_target += ms / g_k * (double)w->rate / 1000.0;
     uint64_t end = (uint64_t)llround(w->t_target);
-    double dphi = 2.0 * M_PI * freq / (double)w->rate;
+    double dphi = 2.0 * M_PI * freq * g_k / (double)w->rate;
 
     while (w->n < end) {
         w->phase += dphi;
@@ -137,7 +144,7 @@ static void tone(Wav *w, double freq, double ms)
 
 static void silence(Wav *w, double ms)
 {
-    w->t_target += ms * (double)w->rate / 1000.0;
+    w->t_target += ms / g_k * (double)w->rate / 1000.0;
     uint64_t end = (uint64_t)llround(w->t_target);
     while (w->n < end) { put_u16(w->f, 0); w->n++; }
     w->phase = 0.0;
@@ -369,6 +376,7 @@ static void usage(const char *prog)
         "  -r TAUX   fréquence d'échantillonnage (défaut : 44100)\n"
         "  -v VOL    amplitude 0.0-1.0 (défaut : 0.8)\n"
         "  -p FICH   enregistre l'image redimensionnée en .ppm\n"
+        "  -k K      vitesse 1 | 2 | 4 (défaut : 1), son K fois plus court\n"
         "Formats d'entrée : JPG, PNG, BMP, GIF, TGA, PSD, PNM...\n", prog);
 }
 
@@ -382,7 +390,7 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (a[0] == '-' && a[1] && !a[2] && strchr("mfrvp", a[1])) {
+        if (a[0] == '-' && a[1] && !a[2] && strchr("mfrvpk", a[1])) {
             if (i + 1 >= argc) { usage(argv[0]); return 1; }
             const char *v = argv[++i];
             switch (a[1]) {
@@ -402,6 +410,7 @@ int main(int argc, char **argv)
             case 'r': rate = strtol(v, NULL, 10); break;
             case 'v': vol = strtod(v, NULL); break;
             case 'p': preview = v; break;
+            case 'k': g_k = strtod(v, NULL); break;
             }
         } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
             usage(argv[0]); return 0;
@@ -412,6 +421,11 @@ int main(int argc, char **argv)
     if (!in || !out) { usage(argv[0]); return 1; }
     if (rate < 8000 || rate > 192000) { fprintf(stderr, "Taux invalide (8000-192000)\n"); return 1; }
     if (vol <= 0.0 || vol > 1.0)      { fprintf(stderr, "Volume invalide (0-1)\n"); return 1; }
+    if (g_k != 1.0 && g_k != 2.0 && g_k != 4.0) { fprintf(stderr, "Vitesse invalide (1, 2 ou 4)\n"); return 1; }
+    if (2600.0 * g_k > rate / 2.0) {
+        fprintf(stderr, "Taux trop bas pour la vitesse x%g : utilisez -r %ld ou plus\n", g_k, (long)(11025 * g_k));
+        return 1;
+    }
 
     int sw, sh, ch;
     unsigned char *rgb = stbi_load(in, &sw, &sh, &ch, 3);
@@ -445,7 +459,7 @@ int main(int argc, char **argv)
     if (wav_close(&w) != 0) { perror(out); free(img); return 1; }
     free(img);
 
-    printf("%s : %dx%d -> %dx%d, VIS %d, %.2f s, %ld Hz -> %s\n",
-           mode->label, sw, sh, W, H, mode->vis, secs, rate, out);
+    printf("%s x%g : %dx%d -> %dx%d, VIS %d, %.2f s, %ld Hz -> %s\n",
+           mode->label, g_k, sw, sh, W, H, mode->vis, secs, rate, out);
     return 0;
 }

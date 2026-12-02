@@ -3,6 +3,9 @@
 --   SW14 en bas  : Robot 8  (160 x 120, chaque pixel affiche en 2 x 2, toujours N&B)
 --   SW14 en haut : Robot 36 (320 x 240)
 --   SW13         : '0' niveaux de gris, '1' COULEUR (Robot 36 seulement)
+--   SW12 / SW11  : VITESSE du son  -> SW12 en haut : x4 ; sinon SW11 en haut : x2 ;
+--                  les deux en bas : x1 (son SSTV standard)
+--                  (le son x k a ses durees divisees par k et ses frequences x k)
 --
 --   micro PDM -> PDC_sig16 -> perio_metre -> detec_sync -+-> luminance --------(gris)--+
 --                                        \______________/        |                      +-> VRAM 12 b -> VGA
@@ -14,6 +17,11 @@
 --    CPU_RESET de la carte qui, lui, est ACTIF A '0'.
 --  * Ecran BLANC au demarrage (VRAM initialisee a 255). btn_clear le remet en
 --    blanc et ramene l'ecriture en haut de l'image.
+--  * VITESSE x k : la base de temps du decodeur "tick_t" bat toutes les 1/k us
+--    (100/k cycles : 100, 50 ou 25 -> k puissance de 2, division exacte).
+--    perio_metre et detec_sync comptent en ticks, luminance et chrominance
+--    avancent leur compteur de "pas" = k par cycle. Tout le reste est inchange.
+--    Changer la vitesse efface l'ecran (comme btn_clear).
 --------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -41,6 +49,8 @@ entity top_sstv is
         sw_libre   : in  std_logic;                     -- SW15 : mode libre (ignore la synchro, une ligne a la cadence du mode)
         sw_mode    : in  std_logic;                     -- SW14 : '0' Robot 8, '1' Robot 36
         sw_couleur : in  std_logic;                     -- SW13 : '1' couleur (Robot 36)
+        sw_x2      : in  std_logic;                     -- SW11 : son accelere x2
+        sw_x4      : in  std_logic;                     -- SW12 : son accelere x4 (prioritaire sur SW11)
         led        : out std_logic_vector(15 downto 0);
         seg        : out std_logic_vector(6 downto 0);
         an         : out std_logic_vector(7 downto 0)
@@ -58,9 +68,17 @@ architecture Structural of top_sstv is
     signal clr_d            : std_logic := '0';
     signal clear_pulse      : std_logic;
 
-    -- clock enable 1 us
+    -- clock enable 1 us (vraie microseconde : sert a l'affichage de debug)
     signal div_1us   : integer range 0 to 99 := 0;
     signal tick_1us  : std_logic := '0';
+
+    -- vitesse : facteur k = pas (1, 2 ou 4) et base de temps du decodeur
+    signal pas       : integer range 1 to 4 := 1;
+    signal pas_d     : integer range 1 to 4 := 1;
+    signal chg_vit   : std_logic := '0';               -- 1 cycle quand la vitesse change
+    signal div_t     : integer range 0 to 99 := 0;
+    signal tick_t    : std_logic := '0';               -- '1' toutes les 1/k us
+    signal led_dbg   : std_logic_vector(15 downto 0);
 
     signal pcm_audio  : std_logic_vector(15 downto 0);
     signal periode_us : std_logic_vector(11 downto 0);
@@ -101,11 +119,11 @@ architecture Structural of top_sstv is
     signal ecr_actif  : std_logic := '0';
 
     -- debug
-    signal sw_s1, sw_s2  : std_logic_vector(5 downto 0) := (others => '0');  -- interrupteurs synchronises
+    signal sw_s1, sw_s2  : std_logic_vector(7 downto 0) := (others => '0');  -- interrupteurs synchronises
     signal hyst          : std_logic_vector(14 downto 0);
     signal sync_1200     : std_logic;
     signal sync_ligne    : std_logic;                       -- synchro donnee a luminance
-    signal cpt_libre     : integer range 0 to 14999999 := 0;
+    signal cpt_libre     : integer range 0 to 15000003 := 0;
     signal sync_libre    : std_logic := '0';
 
 begin
@@ -124,7 +142,8 @@ begin
         end if;
     end process;
 
-    clear_pulse <= clr_s2 and not clr_d;      -- 1 seul cycle par appui
+    -- 1 seul cycle par appui, ou quand la vitesse change
+    clear_pulse <= (clr_s2 and not clr_d) or chg_vit;
 
     ----------------------------------------------------------------------------
     -- Interrupteurs de debug (synchronises)
@@ -132,7 +151,7 @@ begin
     p_sw : process(clk_100mhz)
     begin
         if rising_edge(clk_100mhz) then
-            sw_s1 <= sw_couleur & sw_mode & sw_libre & sw_front & sw_hyst;
+            sw_s1 <= sw_x4 & sw_x2 & sw_couleur & sw_mode & sw_libre & sw_front & sw_hyst;
             sw_s2 <= sw_s1;
         end if;
     end process;
@@ -146,17 +165,31 @@ begin
     mode_r8 <= not sw_s2(4);
     couleur <= sw_s2(5) and sw_s2(4);      -- couleur seulement en Robot 36
 
-    -- Mode libre : une fausse synchro par duree de ligne (66,7 ms en Robot 8, 150 ms en Robot 36).
+    -- facteur de vitesse : SW12 (x4) prioritaire sur SW11 (x2)
+    pas <= 4 when sw_s2(7) = '1' else
+           2 when sw_s2(6) = '1' else
+           1;
+
+    p_vit : process(clk_100mhz)
+    begin
+        if rising_edge(clk_100mhz) then
+            pas_d <= pas;
+            if pas /= pas_d then chg_vit <= '1'; else chg_vit <= '0'; end if;
+        end if;
+    end process;
+
+    -- Mode libre : une fausse synchro par duree de ligne (66,7 ms en Robot 8, 150 ms en Robot 36,
+    -- divisees par k : le compteur avance de "pas" par cycle).
     -- Permet de voir si le son est transforme en gris meme sans synchro detectee.
     p_libre : process(clk_100mhz)
     begin
         if rising_edge(clk_100mhz) then
             sync_libre <= '0';
-            if (mode_r8 = '1' and cpt_libre >= 6666666) or cpt_libre = 14999999 then
+            if (mode_r8 = '1' and cpt_libre >= 6666667 - pas) or cpt_libre >= 15000000 - pas then
                 cpt_libre  <= 0;
                 sync_libre <= '1';
             else
-                cpt_libre <= cpt_libre + 1;
+                cpt_libre <= cpt_libre + pas;
             end if;
         end if;
     end process;
@@ -175,6 +208,28 @@ begin
                 div_1us <= div_1us + 1;
             end if;
             if div_1us = 99 then tick_1us <= '1'; else tick_1us <= '0'; end if;
+        end if;
+    end process;
+
+    ----------------------------------------------------------------------------
+    -- tick_t : base de temps du decodeur, '1' un cycle sur 100/k
+    --   x1 : toutes les 100 cycles (1 us), x2 : 50 (0,5 us), x4 : 25 (0,25 us)
+    ----------------------------------------------------------------------------
+    p_tick_t : process(clk_100mhz)
+        variable lim : integer range 0 to 99;
+    begin
+        if rising_edge(clk_100mhz) then
+            case pas is
+                when 4      => lim := 24;
+                when 2      => lim := 49;
+                when others => lim := 99;
+            end case;
+            if rst = '1' or div_t >= lim then     -- ">=" : sur si la vitesse change en cours
+                div_t <= 0;
+            else
+                div_t <= div_t + 1;
+            end if;
+            if div_t = lim then tick_t <= '1'; else tick_t <= '0'; end if;
         end if;
     end process;
 
@@ -198,7 +253,7 @@ begin
             clk      => clk_100mhz,
             hyst     => hyst,
             raz      => rst,
-            tick_1us => tick_1us,
+            tick_1us => tick_t,         -- tick du decodeur (1/k us)
             sig_in   => pcm_audio,
             T        => periode_us,
             T_val    => open
@@ -209,7 +264,7 @@ begin
         port map (
             clk      => clk_100mhz,
             raz      => rst,
-            tick_1us => tick_1us,
+            tick_1us => tick_t,         -- tick du decodeur (1/k us)
             T        => periode_us,
             sync       => sync_1200,
             sync_val   => sync_valid,   -- 1 cycle, a la fin de la synchro (+TROU_US)
@@ -227,7 +282,8 @@ begin
             data_out => pixel_gris,
             x_out    => pixel_x,
             pix_val  => pixel_we,
-            line_end => line_end
+            line_end => line_end,
+            pas      => pas
         );
 
     ----------------------------------------------------------------------------
@@ -250,7 +306,8 @@ begin
             x_out    => c_x,
             pix_val  => c_val,
             line_end => c_end,
-            paire    => open
+            paire    => open,
+            pas      => pas
         );
 
     inst_rgb : entity work.ycbcr_rgb
@@ -377,9 +434,15 @@ begin
             sync_val => sync_valid,
             pix_we   => pixel_we,
             ligne    => std_logic_vector(y_coord),
-            led      => led,
+            led      => led_dbg,
             seg      => seg,
             an       => an
         );
+
+    -- LED6 : vitesse x4, LED5 : vitesse x2 (LED5..7 sont libres dans debug_carte)
+    led(15 downto 7) <= led_dbg(15 downto 7);
+    led(6)           <= '1' when pas = 4 else '0';
+    led(5)           <= '1' when pas = 2 else '0';
+    led(4 downto 0)  <= led_dbg(4 downto 0);
 
 end Structural;

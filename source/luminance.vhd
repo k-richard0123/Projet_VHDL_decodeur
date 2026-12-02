@@ -22,6 +22,15 @@
 --   Robot 36 : on raccourcit le palier de TROU_US.
 --   Robot 8  : pas de palier, on est deja TROU_US dans la ligne -> on demarre
 --              SCAN_Y avec le compteur de temps (et x) deja avances.
+--
+-- VITESSE x1 / x2 / x4 (entree "pas") :
+--   Le son est accelere d'un facteur k = pas (durees / k, frequences x k).
+--   Le compteur "timer" compte toujours en "cycles de reference" (10 ns du son
+--   NORMAL) mais avance de "pas" a chaque cycle 100 MHz : le temps s'ecoule
+--   k fois plus vite et toutes les constantes ci-dessous restent valables.
+--   Le reste de la division est conserve (timer <= timer + pas - DUREE) :
+--   aucune derive, meme si une duree n'est pas multiple de k.
+--   TROU_US est en "ticks" (1 tick = 1/k us) : meme unite que detec_sync.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -42,7 +51,8 @@ entity luminance is
         data_out : out std_logic_vector(7 downto 0);     -- niveau de gris du pixel
         x_out    : out std_logic_vector(8 downto 0);     -- abscisse du pixel
         pix_val  : out std_logic;                        -- '1' 1 cycle : pixel pret a ecrire
-        line_end : out std_logic                         -- '1' 1 cycle : fin de la ligne
+        line_end : out std_logic;                        -- '1' 1 cycle : fin de la ligne
+        pas      : in  integer range 1 to 4 := 1         -- facteur de vitesse k (1, 2 ou 4)
     );
 end entity luminance;
 
@@ -62,7 +72,7 @@ architecture rtl of luminance is
 
     type etat_t is (ATTENTE, PALIER, SCAN_Y);
     signal etat    : etat_t := ATTENTE;
-    signal timer   : integer range 0 to R36_PALIER := 0;
+    signal timer   : integer range 0 to R36_PALIER + 4 := 0;
     signal x       : integer range 0 to 319 := 0;
     signal gris    : std_logic_vector(7 downto 0);
 
@@ -113,17 +123,17 @@ begin
                         null;
 
                     when PALIER =>
-                        if timer = R36_PALIER - 1 then
+                        if timer >= R36_PALIER - pas then
                             etat  <= SCAN_Y;
-                            timer <= 0;
+                            timer <= timer + pas - R36_PALIER;
                             x     <= 0;
                         else
-                            timer <= timer + 1;
+                            timer <= timer + pas;
                         end if;
 
                     when SCAN_Y =>
-                        if timer >= pix_cyc - 1 then
-                            timer    <= 0;
+                        if timer >= pix_cyc - pas then
+                            timer    <= timer + pas - pix_cyc;   -- garde le reste
                             data_out <= gris;     -- gris mesure en fin de pixel
                             x_out    <= std_logic_vector(to_unsigned(x, 9));
                             pix_val  <= '1';
@@ -134,7 +144,7 @@ begin
                                 x <= x + 1;
                             end if;
                         else
-                            timer <= timer + 1;
+                            timer <= timer + pas;
                         end if;
                 end case;
             end if;

@@ -82,7 +82,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 <body>
 <header class="band top"><div class="wrap">
   <h1>Station SSTV Robot</h1>
-  <p>Transformez une image en son SSTV, puis décodez-la : Robot 8 N&amp;B, Robot 36 N&amp;B et Robot 36 couleur. Tout se calcule dans votre navigateur.</p>
+  <p>Transformez une image en son SSTV, puis décodez-la : Robot 8 N&amp;B, Robot 36 N&amp;B et Robot 36 couleur, à vitesse normale ou accélérée ×2 / ×4. Tout se calcule dans votre navigateur.</p>
 </div></header>
 
 <main class="band" style="padding-top:0"><div class="wrap grid">
@@ -98,6 +98,13 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
           <input type="radio" name="txMode" id="m-r8bw" value="r8bw"><label for="m-r8bw">Robot 8 N&amp;B</label>
           <input type="radio" name="txMode" id="m-r36bw" value="r36bw"><label for="m-r36bw">Robot 36 N&amp;B</label>
           <input type="radio" name="txMode" id="m-r36" value="r36" checked><label for="m-r36">Robot 36 couleur</label>
+        </div>
+      </div>
+      <div class="f">Vitesse
+        <div class="seg" role="radiogroup" aria-label="Vitesse du son">
+          <input type="radio" name="txSpeed" id="k-1" value="1" checked><label for="k-1">×1</label>
+          <input type="radio" name="txSpeed" id="k-2" value="2"><label for="k-2">×2</label>
+          <input type="radio" name="txSpeed" id="k-4" value="4"><label for="k-4">×4</label>
         </div>
       </div>
       <label class="f" for="fit">Cadrage
@@ -133,6 +140,9 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
       <label class="f" for="rxMode">Détection du mode
         <select id="rxMode"><option value="">Automatique (code VIS)</option><option value="r8bw">Forcer Robot 8 N&amp;B</option><option value="r36bw">Forcer Robot 36 N&amp;B</option><option value="r36">Forcer Robot 36 couleur</option></select>
       </label>
+      <label class="f" for="rxSpeed">Vitesse
+        <select id="rxSpeed"><option value="">Automatique</option><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
+      </label>
       <label class="btn" for="audFile">Ouvrir un audio…</label><input type="file" id="audFile" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a">
     </div>
     <div class="row">
@@ -161,6 +171,8 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
   </div>
   <div>
     <p class="note">Chaque émission commence par l'en-tête de calibration : 1900 Hz pendant 300 ms, 1200 Hz pendant 10 ms, 1900 Hz pendant 300 ms, puis 10 bits VIS de 30 ms (1100 Hz = 1, 1300 Hz = 0, parité paire). La sync est à 1200 Hz, le noir à 1500 Hz, le blanc à 2300 Hz.</p>
+    <p class="note"><b>Vitesse ×2 / ×4.</b> Le son est accéléré d'un facteur k : toutes les durées sont divisées par k et toutes les fréquences multipliées par k (sync 1200·k Hz, noir 1500·k Hz, blanc 2300·k Hz). C'est exactement le son normal lu k fois plus vite : Robot 8 passe de 7,9 s à 4 s (×2) ou 2 s (×4), Robot 36 de 36 s à 18 s ou 9 s. Le décodeur FPGA doit être réglé sur la même vitesse (SW11 = ×2, SW12 = ×4). Il faut un échantillonnage d'au moins 22 050 Hz en ×2 et 44 100 Hz en ×4.</p>
+    <p class="note">Pour la carte FPGA, utilisez Robot 8 N&amp;B ou Robot 36 couleur (SW13 en bas pour l'afficher en gris) : le mode Robot 36 N&amp;B a une autre structure de ligne et n'est pas décodé par la carte.</p>
     <p class="note">En Robot 36 couleur, les lignes paires portent R‑Y (séparateur 1500 Hz) et les impaires B‑Y (2300 Hz). La couleur est donc partagée entre deux lignes. Dans Claude, le .wav est livré dans un .zip et le micro est bloqué ; enregistrez cette page et ouvrez-la en local pour avoir les deux.</p>
   </div>
 </div></section>
@@ -174,6 +186,10 @@ const MODES={
 };
 const VIS2MODE={2:'r8bw',14:'r36bw',8:'r36'};
 
+/* Vitesse x k : le son accéléré, échantillonné à fs, a EXACTEMENT les mêmes
+   échantillons que le son normal échantillonné à fs/k. On encode donc à fs/k
+   et on écrit fs dans l'en-tête du .wav ; au décodage, on décode à fs/k.
+   Aucun changement dans encodeSSTV ni dans SSTVDecoder. */
 function encodeSSTV(rgba,modeId,fs){
   const m=MODES[modeId],W=m.W,H=m.H,TW=2*Math.PI;
   const out=new Float32Array(Math.ceil((1+0.91+H*m.period/1000+0.01)*fs)+64);
@@ -409,10 +425,14 @@ function paint(img,x,col,Wpx,top,range){
   for(let y=0;y<col.length;y++){let v=(col[y]-(top-range))/range;v=v<0?0:v>1?1:v;const c=Math.round(v*255)*3,o=(y*Wpx+x)*4;img.data[o]=LUT[c];img.data[o+1]=LUT[c+1];img.data[o+2]=LUT[c+2];img.data[o+3]=255;}
 }
 function fitCanvas(c){const r=c.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1),w=Math.max(10,Math.round(r.width*d)),h=Math.max(10,Math.round(r.height*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;return true;}return false;}
-function freqLabels(box){
-  for(const[f,t,s]of[[2300,'2300 Hz blanc'],[1900,'1900'],[1500,'1500 Hz noir'],[1200,'1200 Hz sync',1]]){
+/* Les spectrogrammes sont tracés en fréquence « normale » (×1) ; les étiquettes
+   donnent la fréquence réelle, multipliée par la vitesse k. */
+function freqLabels(box,k=1){
+  box.querySelectorAll('.rule,.fl').forEach(e=>e.remove());
+  const hz=f=>(f*k).toLocaleString('fr-FR');
+  for(const[f,t,s]of[[2300,' Hz blanc'],[1900,''],[1500,' Hz noir'],[1200,' Hz sync',1]]){
     const top=(FHI-f)/(FHI-FLO)*100;
-    box.insertAdjacentHTML('beforeend',`<div class="rule" style="top:${top}%"></div><div class="fl${s?' s':''}" style="top:${top}%">${t}</div>`);
+    box.insertAdjacentHTML('beforeend',`<div class="rule" style="top:${top}%"></div><div class="fl${s?' s':''}" style="top:${top}%">${hz(f)}${t}</div>`);
   }
 }
 freqLabels($('txWf'));freqLabels($('rxWf'));
@@ -422,7 +442,7 @@ function drawTxSpec(){
   const c=$('txSpec');fitCanvas(c);
   const g=c.getContext('2d'),Wp=c.width,Hp=c.height,img=g.createImageData(Wp,Hp);
   if(!enc){g.putImageData(img,0,0);return;}
-  const{samples,fs}=enc,N=fsize(fs),win=hann(N),cols=[];let top=-1e9;
+  const{samples}=enc,fs=enc.fsEq,N=fsize(fs),win=hann(N),cols=[];let top=-1e9;
   for(let x=0;x<Wp;x++){const t=T0+(x+0.5)/Wp*(T1-T0),s=Math.round(t*fs-N/2),seg=samples.subarray(Math.max(0,s),Math.max(0,s)+N);
     const pad=seg.length<N?Float32Array.from({length:N},(_,i)=>seg[i]||0):seg,col=column(pad,fs,Hp,win);cols.push(col);for(const v of col)if(v>top)top=v;}
   cols.forEach((col,x)=>paint(img,x,col,Wp,top,50));
@@ -493,21 +513,27 @@ function prepare(src,mode,fit){
   return g.getImageData(0,0,m.W,m.H);
 }
 const txMode=()=>document.querySelector('input[name=txMode]:checked').value;
+const txSpeed=()=>+document.querySelector('input[name=txSpeed]:checked').value;
 function encodeNow(){
   if(!srcImg)return;
-  const mode=txMode(),fit=$('fit').value,fs=+$('rate').value,m=MODES[mode];
+  const mode=txMode(),fit=$('fit').value,k=txSpeed(),m=MODES[mode];
+  let fs=+$('rate').value,bump='';
+  /* le son normal doit rester échantillonné à au moins 11 025 Hz après division par k */
+  if(fs/k<11025){fs=[22050,44100,48000].find(r=>r/k>=11025);$('rate').value=fs;bump=` Échantillonnage relevé à ${fs.toLocaleString('fr-FR')} Hz pour la vitesse ×${k}.`;}
+  const fsEq=fs/k;
   const id=prepare(srcImg,mode,fit);
   const show=new ImageData(new Uint8ClampedArray(id.data),m.W,m.H);
   if(!m.color)for(let i=0;i<show.data.length;i+=4){const v=.299*show.data[i]+.587*show.data[i+1]+.114*show.data[i+2];show.data[i]=show.data[i+1]=show.data[i+2]=v;}
   const c=$('txImg');c.width=m.W;c.height=m.H;c.getContext('2d').putImageData(show,0,0);
-  const samples=encodeSSTV(id.data,mode,fs);
-  const blob=wavBlob(samples,fs);
-  enc={samples,fs,blob,mode,name:srcName.replace(/\.[^.]+$/,'')+'_'+mode+'.wav'};
+  const samples=encodeSSTV(id.data,mode,fsEq);   /* son normal à fs/k ... */
+  const blob=wavBlob(samples,fs);                  /* ... lu à fs : accéléré ×k */
+  enc={samples,fs,fsEq,k,blob,mode,name:srcName.replace(/\.[^.]+$/,'')+'_'+mode+(k>1?'_x'+k:'')+'.wav'};
   if(wavUrl)URL.revokeObjectURL(wavUrl);wavUrl=URL.createObjectURL(blob);$('player').src=wavUrl;
-  $('txInfo').textContent=`${m.W}×${m.H} · VIS ${m.vis} · ${fmt(samples.length/fs)} s · ${fmt(blob.size/1048576)} Mo`;
-  $('txStatus').textContent=`${m.name} prêt : ${srcName}, ${srcImg.width}×${srcImg.height} px → ${m.W}×${m.H}, ${(fs/1000).toLocaleString('fr-FR')} kHz.`;
+  $('txInfo').textContent=`${m.W}×${m.H} · VIS ${m.vis} · ×${k} · ${fmt(samples.length/fs)} s · ${fmt(blob.size/1048576)} Mo`;
+  $('txStatus').textContent=`${m.name} ×${k} prêt : ${srcName}, ${srcImg.width}×${srcImg.height} px → ${m.W}×${m.H}, ${(fs/1000).toLocaleString('fr-FR')} kHz, ${(1200*k).toLocaleString('fr-FR')} à ${(2300*k).toLocaleString('fr-FR')} Hz.`+bump;
+  freqLabels($('txWf'),k);
   drawTxSpec();
-  store.set('mode',mode);store.set('fit',fit);store.set('rate',fs);
+  store.set('mode',mode);store.set('fit',fit);store.set('rate',fs);store.set('speed',k);
 }
 async function loadImage(file){
   try{const bmp=await createImageBitmap(file);srcImg=bmp;srcName=file.name;encodeNow();}
@@ -515,7 +541,7 @@ async function loadImage(file){
 }
 $('imgFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadImage(f);e.target.value='';});
 $('testCard').addEventListener('click',()=>{srcImg=testCard();srcName='mire';encodeNow();});
-document.querySelectorAll('input[name=txMode]').forEach(r=>r.addEventListener('change',encodeNow));
+document.querySelectorAll('input[name=txMode],input[name=txSpeed]').forEach(r=>r.addEventListener('change',encodeNow));
 $('fit').addEventListener('change',encodeNow);$('rate').addEventListener('change',encodeNow);
 const dz=$('drop');
 dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag');});
@@ -530,9 +556,34 @@ let cur=null,dec=null,job=0,actx=null,live=null,rxW=320,rxH=240;
 const rxc=$('rxImg'),rxg=rxc.getContext('2d');
 function logLine(t){const li=document.createElement('li');li.textContent=t;const l=$('log');l.prepend(li);while(l.children.length>30)l.lastChild.remove();}
 function setProg(n,H){$('prog').style.width=(H?n/H*100:0)+'%';const s=$('scan');if(H&&n<H){s.style.display='block';s.style.top=(n/H*100)+'%';}else s.style.display='none';}
+/* Vitesse : un décodeur par vitesse possible, chacun à fs/k. En automatique,
+   le premier qui trouve un en-tête VIS valide devient le décodeur actif ;
+   les autres sont mis en pause jusqu'à la fin de l'image. */
 function newDecoder(fs){
-  wf.reset(fs);
-  return new SSTVDecoder(fs,{
+  const sel=+$('rxSpeed').value||0,ks=(sel?[sel]:[1,2,4]).filter(k=>fs/k>=8000);
+  if(!ks.length)ks.push(1);
+  const k0=sel||1;wf.reset(fs/k0);freqLabels($('rxWf'),k0);
+  const multi={ds:[],active:null,last:null,
+    push(x){for(const d of this.ds)if(!this.active||this.active===d)d.push(x);},
+    get state(){return this.active?this.active.state:'search';},
+    get n(){return this.active?this.active.n:0;},
+    get m(){return this.active?this.active.m:this.last&&this.last.m;}};
+  for(const k of ks){
+    const ui=uiCallbacks(),tag=k>1?` · ×${k}`:'';let d;
+    d=new SSTVDecoder(fs/k,{
+      forced:ui.forced,
+      onLog(t){if(!multi.active||multi.active===d)ui.onLog(t+tag);},
+      onStart(m,why){if(multi.active&&multi.active!==d)return;multi.active=multi.last=d;if(k!==k0||!sel){wf.reset(fs/k);freqLabels($('rxWf'),k);}ui.onStart(m,why+(ks.length>1||k>1?`, vitesse ×${k}`:''));},
+      onRow(y,row){if(multi.active===d)ui.onRow(y,row);},
+      onProgress(n,H){if(multi.active===d)ui.onProgress(n,H);},
+      onDone(m){if(multi.active===d){ui.onDone(m);multi.active=null;}}
+    });
+    multi.ds.push(d);
+  }
+  return multi;
+}
+function uiCallbacks(){
+  return {
     forced:$('rxMode').value||null,
     onLog:logLine,
     onStart(m,why){rxW=m.W;rxH=m.H;rxc.width=m.W;rxc.height=m.H;rxg.fillStyle='#000';rxg.fillRect(0,0,m.W,m.H);$('rxOver').style.display='none';
@@ -540,7 +591,7 @@ function newDecoder(fs){
     onRow(y,row){rxg.putImageData(new ImageData(row,rxW,1),0,y);},
     onProgress(n,H){setProg(n,H);$('rxStatus').textContent=`Ligne ${n} / ${H}`;},
     onDone(m){setProg(m.H,m.H);$('rxStatus').textContent=`${m.name} : image complète.`;logLine(`Image ${m.name} terminée`);}
-  });
+  };
 }
 function stopAll(){
   job++;
@@ -607,10 +658,12 @@ $('decMic').addEventListener('click',decodeMic);
 $('decStop').addEventListener('click',()=>{stopAll();$('rxStatus').textContent='Arrêté.';});
 $('savePng').addEventListener('click',()=>rxc.toBlob(b=>b&&saveFile('sstv_decode.png',b,$('rxStatus')),'image/png'));
 $('rxMode').addEventListener('change',()=>store.set('rx',$('rxMode').value));
+$('rxSpeed').addEventListener('change',()=>store.set('rxk',$('rxSpeed').value));
 
 /* ---------- Démarrage : mire encodée puis décodée ---------- */
 const sm=store.get('mode','r36');const r=document.getElementById('m-'+sm);if(r)r.checked=true;
 $('fit').value=store.get('fit','fit');$('rate').value=store.get('rate','44100');$('rxMode').value=store.get('rx','');
+$('rxSpeed').value=store.get('rxk','');{const kr=document.getElementById('k-'+store.get('speed','1'));if(kr)kr.checked=true;}
 srcImg=testCard();encodeNow();
 cur={samples:enc.samples,fs:enc.fs,name:enc.name};decodeFast();
 if(document.fonts)document.fonts.ready.then(()=>{if(srcName==='mire'){srcImg=testCard();encodeNow();}});

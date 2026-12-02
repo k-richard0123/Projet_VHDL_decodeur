@@ -21,6 +21,12 @@
 --
 -- A la fin de chaque pixel chroma x : sortie (Y, Cr, Cb, x) + impulsion pix_val.
 -- Apres le dernier pixel (ou si une synchro coupe la ligne) : line_end.
+--
+-- VITESSE x1 / x2 / x4 (entree "pas") : meme principe que "luminance".
+--   timer compte en cycles de reference (son normal) et avance de "pas" par
+--   cycle 100 MHz ; le reste est conserve (137,5 us = 13 750 cycles n'est pas
+--   multiple de 4 : sans ce report, la ligne deriverait). SEUIL_T est en ticks
+--   (meme unite que T), donc valable a toutes les vitesses.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -50,7 +56,8 @@ entity chrominance is
         x_out    : out std_logic_vector(8 downto 0);
         pix_val  : out std_logic;                        -- '1' 1 cycle : Y,Cr,Cb,x valides
         line_end : out std_logic;                        -- '1' 1 cycle : fin de la ligne couleur
-        paire    : out std_logic                         -- debug : '1' si ligne Cr
+        paire    : out std_logic;                        -- debug : '1' si ligne Cr
+        pas      : in  integer range 1 to 4 := 1         -- facteur de vitesse k (1, 2 ou 4)
     );
 end entity chrominance;
 
@@ -68,7 +75,7 @@ architecture rtl of chrominance is
 
     type etat_t is (ATTENTE, SEP, PALIER, SCAN_C);
     signal etat   : etat_t := ATTENTE;
-    signal timer  : integer range 0 to SEP_CYC := 0;
+    signal timer  : integer range 0 to SEP_CYC + 4 := 0;
     signal x      : integer range 0 to 319 := 0;
     signal vote   : integer range -VOTE_FIN to VOTE_FIN := 0;   -- >0 : Cr, <0 : Cb
     signal est_cr : std_logic := '1';
@@ -110,7 +117,7 @@ begin
     p_buf_c : process(clk)
     begin
         if rising_edge(clk) then
-            if etat = SCAN_C and timer >= PIX_CYC - 1 then
+            if etat = SCAN_C and timer >= PIX_CYC - pas then
                 if est_cr = '1' then
                     buf_Cr(x) <= niveau;
                 else
@@ -167,28 +174,28 @@ begin
                                 vote <= vote - 1;
                             end if;
                         end if;
-                        if timer = SEP_CYC - 1 then
+                        if timer >= SEP_CYC - pas then
                             if vote > 0 then est_cr <= '1'; else est_cr <= '0'; end if;
                             etat  <= PALIER;
-                            timer <= 0;
+                            timer <= timer + pas - SEP_CYC;
                         else
-                            timer <= timer + 1;
+                            timer <= timer + pas;
                         end if;
 
                     -- palier neutre 1900 Hz, 1,5 ms
                     when PALIER =>
-                        if timer = PAL_CYC - 1 then
+                        if timer >= PAL_CYC - pas then
                             etat  <= SCAN_C;
-                            timer <= 0;
+                            timer <= timer + pas - PAL_CYC;
                             x     <= 0;
                         else
-                            timer <= timer + 1;
+                            timer <= timer + pas;
                         end if;
 
                     -- 320 pixels chroma de 137,5 us
                     when SCAN_C =>
-                        if timer >= PIX_CYC - 1 then
-                            timer <= 0;
+                        if timer >= PIX_CYC - pas then
+                            timer <= timer + pas - PIX_CYC;      -- garde le reste
                             Y     <= rd_Y;
                             if est_cr = '1' then
                                 Cr <= niveau;   -- chroma de cette ligne
@@ -206,7 +213,7 @@ begin
                                 x <= x + 1;
                             end if;
                         else
-                            timer <= timer + 1;
+                            timer <= timer + pas;
                         end if;
                 end case;
             end if;

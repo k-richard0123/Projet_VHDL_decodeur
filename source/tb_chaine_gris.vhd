@@ -9,6 +9,13 @@
 -- Le signal audio sinusoidal est converti en PDM par un modulateur sigma-delta
 -- d'ordre 1, comme le fait le vrai micro.
 --
+-- Generique VITESSE (1, 2 ou 4) : le son est accelere d'autant (durees / k,
+-- frequences x k), le tick du decodeur bat toutes les 1/k us et luminance
+-- recoit pas = k, exactement comme dans toplvl. Avec VITESSE = 4, la ligne
+-- dure ~18 ms au lieu de 72 ms.
+--   GHDL :   ghdl -r --std=08 tb_chaine_gris -gVITESSE=4
+--   Vivado : Settings > Simulation > Generics : VITESSE=4
+--
 -- A chaque pixel decode, on compare au gris attendu. A la fin de la ligne on
 -- affiche l'erreur moyenne. Duree a simuler : ~72 ms  (run 100 ms dans Vivado ;
 -- comptez quelques minutes).
@@ -19,6 +26,7 @@ use ieee.numeric_std.all;
 use ieee.math_real.all;
 
 entity tb_chaine_gris is
+    generic ( VITESSE : integer := 1 );      -- facteur k : 1, 2 ou 4
 end tb_chaine_gris;
 
 architecture sim of tb_chaine_gris is
@@ -32,7 +40,7 @@ architecture sim of tb_chaine_gris is
 
     signal clk        : std_logic := '0';
     signal rst        : std_logic := '1';
-    signal div_1us    : integer range 0 to 99 := 0;
+    signal div_1us    : integer range 0 to 99 := 0;      -- compte jusqu'a 100/k - 1
     signal tick_1us   : std_logic := '0';
 
     signal data_pdm   : std_logic := '0';
@@ -45,8 +53,8 @@ architecture sim of tb_chaine_gris is
     signal pix_val    : std_logic;
     signal line_end   : std_logic;
 
-    -- frequence emise a l'instant t (secondes)
-    function freq(t_abs : real) return real is
+    -- frequence d'une ligne NORMALE (x1) a l'instant t (secondes)
+    function freq_norm(t_abs : real) return real is
         variable t  : real;
         variable px : integer;
     begin
@@ -63,6 +71,13 @@ architecture sim of tb_chaine_gris is
         end if;
     end function;
 
+    -- son accelere x k : a l'instant t on emet ce que le son normal emet a k.t,
+    -- avec une frequence k fois plus haute
+    function freq(t_abs : real) return real is
+    begin
+        return real(VITESSE) * freq_norm(t_abs * real(VITESSE));
+    end function;
+
 begin
 
     clk <= not clk after PERIODE_CLK / 2;
@@ -71,7 +86,7 @@ begin
     p_tick : process(clk)
     begin
         if rising_edge(clk) then
-            if div_1us = 99 then div_1us <= 0; tick_1us <= '1';
+            if div_1us = 100 / VITESSE - 1 then div_1us <= 0; tick_1us <= '1';
             else div_1us <= div_1us + 1; tick_1us <= '0'; end if;
         end if;
     end process;
@@ -123,7 +138,7 @@ begin
         generic map ( CLK_MHZ => 100, TROU_US => TROU_US )
         port map ( clk => clk, raz => rst, mode_r8 => '1', sync_val => sync_val, T => periode,
                    data_out => gris, x_out => x, pix_val => pix_val,
-                   line_end => line_end );
+                   line_end => line_end, pas => VITESSE );
 
     ----------------------------------------------------------------------------
     -- Verification
@@ -137,7 +152,7 @@ begin
         if rising_edge(clk) then
             if sync_val = '1' then
                 report "Fin de synchro detectee a " & time'image(now) &
-                       " (attendu ~" & real'image((DEBUT_LIGNE + 0.010) * 1000.0) &
+                       " (attendu ~" & real'image((DEBUT_LIGNE + 0.010) * 1000.0 / real(VITESSE)) &
                        " ms + ~0,7 ms de latence)";
             end if;
 
