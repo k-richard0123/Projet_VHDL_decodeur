@@ -77,7 +77,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 .sq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.4vw,32px);align-items:start}
 .col{display:flex;flex-direction:column;gap:12px}
 .pl{list-style:none;margin:0;padding:6px;display:flex;flex-direction:column;gap:6px;max-height:440px;overflow:auto;min-height:64px;border:1px dashed var(--line);border-radius:4px}
-.pl:empty::before{content:"Aucun fichier. Glissez des .wav ici ou utilisez « Ajouter des .wav… ».";color:var(--mute);font-size:14px;padding:12px;display:block}
+.pl:empty::before{content:attr(data-empty);color:var(--mute);font-size:14px;padding:12px;display:block}
 .pl li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;background:var(--bg);border:1px solid var(--line);border-radius:4px;cursor:grab}
 .pl li.cur{border-color:var(--red);box-shadow:inset 4px 0 0 var(--red)}
 .pl li.dragging{opacity:.4}
@@ -93,6 +93,13 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 .strip figure.on canvas{border-color:var(--red)}
 .chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer}
 .chk input{width:18px;height:18px;accent-color:var(--red)}
+.q{max-height:232px}
+.q li{cursor:pointer}
+.q li:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+.pl li.sel{border-color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,var(--bg))}
+.pl li.sel .num{color:var(--redink)}
+.pl .th{width:48px;height:36px;flex:none;border-radius:2px;background:#000;display:block}
+.qh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;color:var(--mute)}
 #seqPanel.drag{outline:3px dashed var(--red);outline-offset:-6px}
 @media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.sq{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);flex:none}.seg{width:100%}.seg label{flex:1;justify-content:center;text-align:center;padding:0 4px;font-size:13px;line-height:1.2;white-space:normal}}
@@ -136,9 +143,14 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
       </label>
     </div>
     <div class="row">
-      <label class="btn" for="imgFile">Choisir une image…</label><input type="file" id="imgFile" accept="image/*">
+      <label class="btn" for="imgFile">Ajouter des images…</label><input type="file" id="imgFile" accept="image/*" multiple>
       <button class="btn" id="testCard" type="button">Mire d'exemple</button>
-      <span class="note">ou glissez une image sur l'écran</span>
+      <span class="note">ou glissez des images sur l'écran</span>
+    </div>
+    <div class="qh"><span>File d'attente des images : cliquez sur une image pour l'émettre</span><span id="txQInfo"></span></div>
+    <ol class="pl q" id="txQ" aria-label="File d'attente des images" data-empty="Aucune image. Ajoutez-en une ou plusieurs."></ol>
+    <div class="row">
+      <button class="btn" id="txAllSeq" type="button">Toutes vers la séquence ↓</button>
     </div>
     <audio id="player" controls></audio>
     <div class="row">
@@ -164,7 +176,12 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
       <label class="f" for="rxSpeed">Vitesse
         <select id="rxSpeed"><option value="">Automatique</option><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option><option value="8">×8</option></select>
       </label>
-      <label class="btn" for="audFile">Ouvrir un audio…</label><input type="file" id="audFile" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a">
+      <label class="btn" for="audFile">Ajouter des sons…</label><input type="file" id="audFile" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" multiple>
+    </div>
+    <div class="qh"><span>File d'attente des sons : cliquez sur un son pour le décoder</span><span id="rxQInfo"></span></div>
+    <ol class="pl q" id="rxQ" aria-label="File d'attente des sons" data-empty="Aucun son. Ajoutez des .wav ou cliquez sur « Décoder ce signal → »."></ol>
+    <div class="row">
+      <button class="btn" id="rxAllSeq" type="button">Tous vers la séquence ↓</button>
     </div>
     <div class="row">
       <button class="btn go" id="decFast" type="button">Décoder</button>
@@ -190,11 +207,14 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
           <button class="btn" id="seqSort" type="button">Trier par nom</button>
           <button class="btn" id="seqClear" type="button">Vider</button>
         </div>
-        <ol class="pl" id="pl" aria-label="Ordre des fichiers"></ol>
+        <ol class="pl" id="pl" aria-label="Ordre des fichiers" data-empty="Aucun fichier. Glissez des .wav ici ou utilisez « Ajouter des .wav… »."></ol>
         <div class="row">
           <button class="btn go" id="seqFast" type="button">Décoder la séquence</button>
           <button class="btn" id="seqPlay" type="button">Lire et décoder la séquence</button>
           <button class="btn" id="seqStop" type="button">Arrêter</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="seqWav" type="button">Enregistrer le .wav de la séquence</button>
         </div>
       </div>
       <div class="col">
@@ -591,6 +611,44 @@ async function saveFile(name,blob,statusEl){
   statusEl.textContent=name+' enregistré.';
 }
 
+/* ---------- File d'attente générique (émission et réception) ----------
+   Liste ordonnée : clic = sélection, ↑ ↓ et glisser-déposer = ordre, ✕ = retrait. */
+let qId=0;
+class Queue{
+  constructor(el,o){
+    Object.assign(this,{el,o,items:[],sel:null,drag:null});
+    el.addEventListener('click',e=>{
+      const li=e.target.closest('li');if(!li)return;const id=+li.dataset.id,i=this.idx(id),b=e.target.closest('button[data-a]');
+      if(!b)return this.select(id);
+      if(b.dataset.a==='up')this.move(id,i-1);else if(b.dataset.a==='down')this.move(id,i+1);else this.remove(id);
+    });
+    el.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.tagName==='LI'){e.preventDefault();this.select(+e.target.dataset.id);}});
+    el.addEventListener('dragstart',e=>{const li=e.target.closest('li');if(!li)return;this.drag=+li.dataset.id;li.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain','q');}catch(_){} });
+    el.addEventListener('dragend',()=>{this.drag=null;el.querySelectorAll('li').forEach(l=>l.classList.remove('dragging','over'));});
+    el.addEventListener('dragover',e=>{if(this.drag===null)return;e.preventDefault();const li=e.target.closest('li');el.querySelectorAll('li.over').forEach(l=>l!==li&&l.classList.remove('over'));if(li&&+li.dataset.id!==this.drag)li.classList.add('over');});
+    el.addEventListener('drop',e=>{if(this.drag===null)return;e.preventDefault();e.stopPropagation();const li=e.target.closest('li'),id=this.drag;this.drag=null;this.move(id,li?this.idx(+li.dataset.id):this.items.length-1);});
+  }
+  idx(id){return this.items.findIndex(it=>it.id===id);}
+  get selected(){return this.items[this.idx(this.sel)]||null;}
+  add(it){it.id=++qId;this.items.push(it);this.render();return it;}
+  move(id,to){const i=this.idx(id);if(i<0||to<0||to>=this.items.length||to===i)return;const[it]=this.items.splice(i,1);this.items.splice(to,0,it);this.render();}
+  remove(id){const i=this.idx(id);if(i<0)return;this.items.splice(i,1);if(this.sel===id)this.sel=null;this.render();}
+  select(id){const it=this.items[this.idx(id)];if(!it)return;this.sel=id;this.render();this.o.onSelect(it);}
+  render(){
+    this.el.innerHTML='';
+    this.items.forEach((it,i)=>{
+      const li=document.createElement('li');li.dataset.id=it.id;li.draggable=true;li.tabIndex=0;
+      if(it.id===this.sel){li.className='sel';li.setAttribute('aria-current','true');}
+      li.insertAdjacentHTML('beforeend',`<span class="num">${i+1}</span>`);this.o.row(it,li);
+      li.insertAdjacentHTML('beforeend',`<button class="btn mini" type="button" data-a="up" aria-label="Monter">↑</button><button class="btn mini" type="button" data-a="down" aria-label="Descendre">↓</button><button class="btn mini" type="button" data-a="del" aria-label="Retirer">✕</button>`);
+      this.el.appendChild(li);
+    });
+    this.o.onChange&&this.o.onChange(this);
+  }
+}
+const nameCell=(li,name,st,bad)=>{const n=document.createElement('span');n.className='nm';n.textContent=name;li.title=name;li.appendChild(n);
+  if(st!=null){const t=document.createElement('span');t.className='st'+(bad?' bad':'');t.textContent=st;li.appendChild(t);}};
+
 /* ---------- Émission ---------- */
 let srcImg=null,srcName='mire',enc=null,wavUrl=null;
 function testCard(){
@@ -640,20 +698,48 @@ function encodeNow(){
   drawTxSpec();
   store.set('mode',mode);store.set('fit',fit);store.set('rate',fs);store.set('speed',k);
 }
-async function loadImage(file){
-  try{const bmp=await createImageBitmap(file);srcImg=bmp;srcName=file.name;encodeNow();}
-  catch(e){$('txStatus').textContent='Image illisible : '+file.name;}
+const txQ=new Queue($('txQ'),{
+  row(it,li){
+    const c=document.createElement('canvas');c.className='th';c.width=96;c.height=72;const g=c.getContext('2d');
+    const sw=it.img.width,sh=it.img.height,r=Math.min(96/sw,72/sh),w=sw*r,h=sh*r;g.fillStyle='#000';g.fillRect(0,0,96,72);g.drawImage(it.img,(96-w)/2,(72-h)/2,w,h);
+    li.appendChild(c);nameCell(li,it.name,`${it.img.width}×${it.img.height}`);
+  },
+  onSelect(it){srcImg=it.img;srcName=it.name;encodeNow();},
+  onChange(q){$('txQInfo').textContent=q.items.length?`${q.items.length} image${q.items.length>1?'s':''}`:'';}
+});
+async function loadImages(files){
+  files=[...files].filter(f=>f.type.startsWith('image/')||/\.(png|jpe?g|gif|bmp|webp|avif)$/i.test(f.name))
+    .sort((a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true,sensitivity:'base'}));
+  let first=null,bad=0;
+  for(const f of files){try{const img=await createImageBitmap(f),it=txQ.add({img,name:f.name});first=first||it;}catch(e){bad++;}}
+  if(first)txQ.select(first.id);
+  if(bad)$('txStatus').textContent=`${bad} image${bad>1?'s':''} illisible${bad>1?'s':''}.`;
 }
-$('imgFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadImage(f);e.target.value='';});
-$('testCard').addEventListener('click',()=>{srcImg=testCard();srcName='mire';encodeNow();});
+function addTestCard(){const it=txQ.add({img:testCard(),name:'mire',mire:true});txQ.select(it.id);}
+$('imgFile').addEventListener('change',e=>{loadImages(e.target.files);e.target.value='';});
+$('testCard').addEventListener('click',addTestCard);
+$('txAllSeq').addEventListener('click',async()=>{
+  if(!txQ.items.length)return;
+  const mode=txMode(),fit=$('fit').value,k=txSpeed(),fs=+$('rate').value,fsEq=fs/k,n=txQ.items.length;
+  $('txAllSeq').disabled=true;
+  for(let i=0;i<n;i++){
+    const it=txQ.items[i];if(!it)break;
+    $('txStatus').textContent=`Encodage ${i+1} / ${n} : ${it.name}…`;await new Promise(r=>setTimeout(r,0));
+    const samples=encodeSSTV(prepare(it.img,mode,fit).data,mode,fsEq);
+    seq.push({id:++seqId,name:`${String(seq.length+1).padStart(2,'0')}_${it.name.replace(/\.[^.]+$/,'')}_${mode}${k>1?'_x'+k:''}.wav`,samples,fs,gain:0.8});
+  }
+  $('txAllSeq').disabled=false;renderPl();
+  $('txStatus').textContent=`${n} image${n>1?'s':''} encodée${n>1?'s':''} en ${MODES[mode].name} ×${k} et ajoutée${n>1?'s':''} à la séquence.`;
+  seqMsg(`${n} image${n>1?'s':''} ajoutée${n>1?'s':''} depuis l'émission. Lancez « Décoder la séquence ».`);
+});
 document.querySelectorAll('input[name=txMode],input[name=txSpeed]').forEach(r=>r.addEventListener('change',encodeNow));
 $('fit').addEventListener('change',encodeNow);$('rate').addEventListener('change',encodeNow);
 const dz=$('drop');
 dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag');});
 dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
-dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(f)loadImage(f);});
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');loadImages(e.dataTransfer.files);});
 $('saveWav').addEventListener('click',()=>{if(enc)saveFile(enc.name,enc.blob,$('txStatus'));});
-$('toRx').addEventListener('click',()=>{if(!enc)return;cancelSeq();cur={samples:enc.samples,fs:enc.fs,name:enc.name};decodeFast();if(innerWidth<=960)$('rx').scrollIntoView({behavior:'smooth'});});
+$('toRx').addEventListener('click',()=>{if(!enc)return;cancelSeq();rxAddEnc();if(innerWidth<=960)$('rx').scrollIntoView({behavior:'smooth'});});
 let rsz;new ResizeObserver(()=>{clearTimeout(rsz);rsz=setTimeout(drawTxSpec,120);}).observe($('txWf'));
 
 /* ---------- Réception ---------- */
@@ -804,18 +890,43 @@ async function readAudio(file){
   for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)mix[i]+=d[i]/b.numberOfChannels;}
   return {samples:mix,fs:b.sampleRate};
 }
-async function loadAudio(file){
-  cancelSeq();stopAll();$('rxStatus').textContent='Lecture de '+file.name+'…';
-  try{const a=await readAudio(file);cur={...a,name:file.name};logLine(`${file.name} : ${fmt(a.samples.length/a.fs)} s à ${a.fs} Hz`);decodeFast();}
-  catch(e){$('rxStatus').textContent='Format audio non reconnu : '+file.name;}
+/* résultat du dernier décodage, affiché dans la file */
+function markCur(d){const it=rxQ.items.find(i=>i===cur);if(!it)return;it.res=d&&d.m?(d.state==='image'?'incomplet':'décodé'):'aucun signal';rxQ.render();}
+const rxQ=new Queue($('rxQ'),{
+  row(it,li){nameCell(li,it.name,`${fmt(it.samples.length/it.fs)} s · ${(it.fs/1000).toLocaleString('fr-FR')} kHz`+(it.res?' · '+it.res:''),it.res==='aucun signal');},
+  onSelect(it){cancelSeq();cur=it;logLine(`${it.name} : ${fmt(it.samples.length/it.fs)} s à ${it.fs} Hz`);decodeFast(markCur);},
+  onChange(q){$('rxQInfo').textContent=q.items.length?`${q.items.length} son${q.items.length>1?'s':''}`:'';}
+});
+async function addAudio(files){
+  files=[...files].filter(f=>/^audio\//.test(f.type)||/\.(wav|mp3|ogg|flac|m4a)$/i.test(f.name))
+    .sort((a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true,sensitivity:'base'}));
+  if(!files.length)return;
+  let first=null;
+  for(const f of files){
+    $('rxStatus').textContent='Lecture de '+f.name+'…';
+    try{const a=await readAudio(f),it=rxQ.add({name:f.name,...a,gain:1});first=first||it;}
+    catch(e){logLine('Format audio non reconnu : '+f.name);}
+  }
+  if(first)rxQ.select(first.id);else $('rxStatus').textContent='Aucun fichier audio lisible.';
 }
-$('audFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadAudio(f);e.target.value='';});
+/* le signal émis à gauche entre dans la file (une seule fois) et se décode */
+function rxAddEnc(){
+  if(!enc)return;
+  const it=rxQ.items.find(i=>i.samples===enc.samples)||rxQ.add({name:enc.name,samples:enc.samples,fs:enc.fs,gain:0.8});
+  rxQ.select(it.id);
+}
+$('audFile').addEventListener('change',e=>{addAudio(e.target.files);e.target.value='';});
+$('rxAllSeq').addEventListener('click',()=>{
+  const n=rxQ.items.length;if(!n)return;
+  for(const it of rxQ.items)seq.push({id:++seqId,name:it.name,samples:it.samples,fs:it.fs,gain:it.gain});
+  renderPl();seqMsg(`${n} son${n>1?'s':''} ajouté${n>1?'s':''} depuis la réception.`);
+});
 const rd=$('rxDrop');
 rd.addEventListener('dragover',e=>{e.preventDefault();rd.classList.add('drag');});
 rd.addEventListener('dragleave',()=>rd.classList.remove('drag'));
-rd.addEventListener('drop',e=>{e.preventDefault();rd.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)loadAudio(f);});
-$('decFast').addEventListener('click',()=>{cancelSeq();decodeFast();});
-$('decPlay').addEventListener('click',()=>{cancelSeq();decodePlay();});
+rd.addEventListener('drop',e=>{e.preventDefault();rd.classList.remove('drag');addAudio(e.dataTransfer.files);});
+$('decFast').addEventListener('click',()=>{cancelSeq();decodeFast(markCur);});
+$('decPlay').addEventListener('click',()=>{cancelSeq();decodePlay(markCur);});
 $('decMic').addEventListener('click',()=>{cancelSeq();decodeMic();});
 $('decStop').addEventListener('click',()=>{cancelSeq();stopAll();$('rxStatus').textContent='Arrêté.';});
 $('savePng').addEventListener('click',()=>rxc.toBlob(b=>b&&saveFile('sstv_decode.png',b,$('rxStatus')),'image/png'));
@@ -866,7 +977,7 @@ async function addFiles(files){
   let ok=0;
   for(const f of files){
     seqMsg(`Lecture de ${f.name}…`);
-    try{const a=await readAudio(f);seq.push({id:++seqId,name:f.name,...a});ok++;renderPl();}
+    try{const a=await readAudio(f);seq.push({id:++seqId,name:f.name,...a,gain:1});ok++;renderPl();}
     catch(e){logLine('Format audio non reconnu : '+f.name);}
   }
   seqMsg(`${ok} fichier${ok>1?'s':''} ajouté${ok>1?'s':''}${ok<files.length?` (${files.length-ok} illisible${files.length-ok>1?'s':''})`:''}. Vérifiez l'ordre puis lancez le décodage.`);
@@ -891,7 +1002,7 @@ $('seqFiles').addEventListener('change',e=>{addFiles(e.target.files);e.target.va
 $('seqAddTx').addEventListener('click',()=>{
   if(!enc)return seqMsg('Préparez d\'abord une image dans « Émission ».');
   const name=`${String(seq.length+1).padStart(2,'0')}_${enc.name}`;
-  seq.push({id:++seqId,name,samples:enc.samples,fs:enc.fs});renderPl();seqMsg(`${name} ajouté. Changez d'image à gauche puis ajoutez la suivante.`);
+  seq.push({id:++seqId,name,samples:enc.samples,fs:enc.fs,gain:0.8});renderPl();seqMsg(`${name} ajouté. Changez d'image à gauche puis ajoutez la suivante.`);
 });
 $('seqSort').addEventListener('click',()=>{seq.sort(natural);renderPl();});
 $('seqClear').addEventListener('click',()=>{cancelSeq();stopFilm();seq=[];frames.clear();filmOn=null;fg.clearRect(0,0,fc.width,fc.height);$('filmOver').style.display='';renderPl();seqMsg('');});
@@ -912,6 +1023,21 @@ async function runSeq(play){
   const n=list.filter(it=>frames.get(it.id)?.ok).length;
   seqMsg(`Séquence terminée : ${n} image${n>1?'s':''} sur ${list.length} fichier${list.length>1?'s':''}.`+(n>1?' Cliquez sur « Rejouer le film ».':''));
 }
+/* .wav unique : tous les sons de la liste, dans l'ordre, bout à bout.
+   Fréquences d'échantillonnage différentes -> tout est remis à la plus haute. */
+$('seqWav').addEventListener('click',async()=>{
+  if(!seq.length)return seqMsg('Ajoutez d\'abord des sons à la séquence.');
+  const fsT=Math.max(...seq.map(it=>it.fs));let n=0;
+  for(const it of seq)n+=Math.floor(it.samples.length*fsT/it.fs);
+  const out=new Float32Array(n);let o=0,rs=0;
+  for(const it of seq){
+    const x=it.samples,g=it.gain??1;
+    if(it.fs===fsT){for(let i=0;i<x.length;i++)out[o+i]=x[i]*g;o+=x.length;}
+    else{rs++;const m=Math.floor(x.length*fsT/it.fs),r=it.fs/fsT;for(let i=0;i<m;i++){const t=i*r,j=Math.floor(t),u=t-j;out[o+i]=((x[j]||0)*(1-u)+(x[j+1]||0)*u)*g;}o+=m;}
+  }
+  await saveFile('sstv_sequence.wav',wavBlob(out,fsT,1),$('seqStatus'));
+  seqMsg(`sstv_sequence.wav : ${seq.length} son${seq.length>1?'s':''} à la suite, ${fmt(n/fsT)} s à ${(fsT/1000).toLocaleString('fr-FR')} kHz`+(rs?` (${rs} rééchantillonné${rs>1?'s':''})`:'')+'.');
+});
 $('seqFast').addEventListener('click',()=>runSeq(false));
 $('seqPlay').addEventListener('click',()=>runSeq(true));
 $('seqStop').addEventListener('click',()=>{cancelSeq();stopAll();stopFilm();seqMsg('Séquence arrêtée.');});
@@ -949,9 +1075,9 @@ renderPl();
 const sm=store.get('mode','r36');const r=document.getElementById('m-'+sm);if(r)r.checked=true;
 $('fit').value=store.get('fit','fit');$('rate').value=store.get('rate','44100');$('rxMode').value=store.get('rx','');
 $('rxSpeed').value=store.get('rxk','');{const kr=document.getElementById('k-'+store.get('speed','1'));if(kr)kr.checked=true;}
-srcImg=testCard();encodeNow();
-cur={samples:enc.samples,fs:enc.fs,name:enc.name};decodeFast();
-if(document.fonts)document.fonts.ready.then(()=>{if(srcName==='mire'){srcImg=testCard();encodeNow();}});
+addTestCard();rxAddEnc();
+/* la police arrive après le premier dessin : on redessine les mires */
+if(document.fonts)document.fonts.ready.then(()=>{for(const it of txQ.items)if(it.mire)it.img=testCard();txQ.render();const s=txQ.selected;if(s&&s.mire){srcImg=s.img;encodeNow();}});
 }
 </script>
 </body>
