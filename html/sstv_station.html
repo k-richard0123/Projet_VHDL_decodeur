@@ -74,7 +74,27 @@ th{font-weight:700;border-bottom:2px solid var(--ink)}
 td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 .cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:start}
 .cols p{margin:0 0 10px}
-@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}}
+.sq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.4vw,32px);align-items:start}
+.col{display:flex;flex-direction:column;gap:12px}
+.pl{list-style:none;margin:0;padding:6px;display:flex;flex-direction:column;gap:6px;max-height:440px;overflow:auto;min-height:64px;border:1px dashed var(--line);border-radius:4px}
+.pl:empty::before{content:"Aucun fichier. Glissez des .wav ici ou utilisez « Ajouter des .wav… ».";color:var(--mute);font-size:14px;padding:12px;display:block}
+.pl li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;background:var(--bg);border:1px solid var(--line);border-radius:4px;cursor:grab}
+.pl li.cur{border-color:var(--red);box-shadow:inset 4px 0 0 var(--red)}
+.pl li.dragging{opacity:.4}
+.pl li.over{outline:2px solid var(--red);outline-offset:-1px}
+.pl .num{font-weight:700;font-variant-numeric:tabular-nums;min-width:2.2ch}
+.pl .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl .st{font-size:13px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pl .st.bad{color:var(--redink)}
+.btn.mini{min-height:36px;min-width:36px;padding:0 8px;justify-content:center}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;min-height:92px;align-items:flex-start}
+.strip figure{margin:0;flex:none;cursor:pointer;text-align:center;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.strip canvas{display:block;width:96px;height:72px;border:2px solid transparent;border-radius:3px;background:#000;image-rendering:pixelated}
+.strip figure.on canvas{border-color:var(--red)}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--red)}
+#seqPanel.drag{outline:3px dashed var(--red);outline-offset:-6px}
+@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.sq{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);flex:none}.seg{width:100%}.seg label{flex:1;justify-content:center;text-align:center;padding:0 4px;font-size:13px;line-height:1.2;white-space:normal}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}.scan{box-shadow:none}}
 </style>
@@ -157,6 +177,43 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
   </section>
 </div></main>
 
+<section class="band" style="padding-top:0" aria-labelledby="sqh"><div class="wrap">
+  <div class="panel" id="seqPanel">
+    <div class="ph"><h2 id="sqh">Séquence stop motion</h2><span class="tag" id="seqInfo">Liste vide</span></div>
+    <p class="note">Ajoutez plusieurs sons SSTV, rangez-les dans l'ordre (flèches ou glisser-déposer), puis décodez-les à la suite : chaque image décodée devient une image du film. Les réglages « Détection du mode » et « Vitesse » de la réception s'appliquent à tous les fichiers ; laissez-les en automatique si les fichiers n'ont pas tous le même mode ou la même vitesse.</p>
+    <div class="sq">
+      <div class="col">
+        <div class="row">
+          <label class="btn" for="seqFiles">Ajouter des .wav…</label><input type="file" id="seqFiles" multiple accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a">
+          <button class="btn" id="seqAddTx" type="button">Ajouter le signal émis</button>
+          <button class="btn" id="seqSort" type="button">Trier par nom</button>
+          <button class="btn" id="seqClear" type="button">Vider</button>
+        </div>
+        <ol class="pl" id="pl" aria-label="Ordre des fichiers"></ol>
+        <div class="row">
+          <button class="btn go" id="seqFast" type="button">Décoder la séquence</button>
+          <button class="btn" id="seqPlay" type="button">Lire et décoder la séquence</button>
+          <button class="btn" id="seqStop" type="button">Arrêter</button>
+        </div>
+      </div>
+      <div class="col">
+        <div class="screen"><canvas id="filmImg" width="320" height="240" aria-label="Film"></canvas><div class="over" id="filmOver">Les images décodées s'afficheront ici</div></div>
+        <div class="strip" id="strip"></div>
+        <div class="ctl">
+          <label class="f" for="fps">Cadence
+            <select id="fps"><option value="1">1 image/s</option><option value="2">2 images/s</option><option value="4" selected>4 images/s</option><option value="8">8 images/s</option><option value="12">12 images/s</option></select>
+          </label>
+          <label class="chk"><input type="checkbox" id="loop" checked> En boucle</label>
+          <button class="btn go" id="filmPlay" type="button">Rejouer le film</button>
+          <button class="btn" id="filmStop" type="button">Pause</button>
+          <button class="btn" id="filmSave" type="button">Enregistrer les images (.zip)</button>
+        </div>
+      </div>
+    </div>
+    <p class="status" id="seqStatus" role="status"></p>
+  </div>
+</div></section>
+
 <section class="band ref"><div class="wrap cols">
   <div>
     <h2>Les trois modes</h2>
@@ -235,16 +292,21 @@ function wavBlob(f32,fs,amp=0.8){
 
 /* ZIP sans compression (pour livrer le .wav là où seul .zip est autorisé) */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
-async function zipStore(name,blob){
-  const data=new Uint8Array(await blob.arrayBuffer()),nm=new TextEncoder().encode(name);
-  let c=0xFFFFFFFF;for(let i=0;i<data.length;i++)c=CRC[(c^data[i])&255]^(c>>>8);c=(c^0xFFFFFFFF)>>>0;
-  const lh=new DataView(new ArrayBuffer(30)),cd=new DataView(new ArrayBuffer(46)),ed=new DataView(new ArrayBuffer(22));
-  lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,c,true);lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);lh.setUint16(26,nm.length,true);
-  cd.setUint32(0,0x02014b50,true);cd.setUint16(4,20,true);cd.setUint16(6,20,true);cd.setUint32(16,c,true);cd.setUint32(20,data.length,true);cd.setUint32(24,data.length,true);cd.setUint16(28,nm.length,true);
-  const cdOff=30+nm.length+data.length;
-  ed.setUint32(0,0x06054b50,true);ed.setUint16(8,1,true);ed.setUint16(10,1,true);ed.setUint32(12,46+nm.length,true);ed.setUint32(16,cdOff,true);
-  return new Blob([lh,nm,data,cd,nm,ed],{type:'application/zip'});
+async function zipMany(files){
+  const parts=[],cds=[];let off=0,cdSize=0;
+  for(const{name,blob}of files){
+    const data=new Uint8Array(await blob.arrayBuffer()),nm=new TextEncoder().encode(name);
+    let c=0xFFFFFFFF;for(let i=0;i<data.length;i++)c=CRC[(c^data[i])&255]^(c>>>8);c=(c^0xFFFFFFFF)>>>0;
+    const lh=new DataView(new ArrayBuffer(30)),cd=new DataView(new ArrayBuffer(46));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,c,true);lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);lh.setUint16(26,nm.length,true);
+    cd.setUint32(0,0x02014b50,true);cd.setUint16(4,20,true);cd.setUint16(6,20,true);cd.setUint32(16,c,true);cd.setUint32(20,data.length,true);cd.setUint32(24,data.length,true);cd.setUint16(28,nm.length,true);cd.setUint32(42,off,true);
+    parts.push(lh,nm,data);cds.push(cd,nm);off+=30+nm.length+data.length;cdSize+=46+nm.length;
+  }
+  const ed=new DataView(new ArrayBuffer(22));
+  ed.setUint32(0,0x06054b50,true);ed.setUint16(8,files.length,true);ed.setUint16(10,files.length,true);ed.setUint32(12,cdSize,true);ed.setUint32(16,off,true);
+  return new Blob([...parts,...cds,ed],{type:'application/zip'});
 }
+const zipStore=(name,blob)=>zipMany([{name,blob}]);
 
 function fft(re,im){
   const n=re.length;
@@ -309,7 +371,7 @@ class SSTVDecoder{
           this.log('Code VIS '+r+' reçu : mode non pris en charge');s=Math.round(p+this.ms(300));continue;
         }
       }
-      if(forced){
+      if(forced&&s>=(this.quiet||0)){
         const L=this.ms(forced.sync),T=this.ms(forced.period);
         if(Math.abs(this.mean(s,s+L)-1200)<80&&this.mean(s-this.ms(3),s)>1400&&Math.abs(this.mean(s+T,s+T+L)-1200)<120&&this.mean(s+L+this.ms(1),s+L+this.ms(3))>1400){
           this.start(forced.id,this.edge(s,this.ms(1.5)),'sync détectée sans VIS');return true;
@@ -330,7 +392,7 @@ class SSTVDecoder{
   }
   start(id,t0,why){
     const m=this.m=MODES[id];
-    Object.assign(this,{state:'image',t0,n:0,pts:[],fit:null,RY:null,BY:null,prevY:null,prevN:-9});
+    Object.assign(this,{state:'image',t0,n:0,pts:[],fit:null,cand:[],lost:0,RY:null,BY:null,prevY:null,prevN:-9});
     this.opt.onStart&&this.opt.onStart(m,why);
   }
   predict(n){const per=this.ms(this.m.period);if(this.fit)return this.fit[0]+this.fit[1]*n;if(this.pts.length){const[ln,lp]=this.pts[this.pts.length-1];return lp+(n-ln)*per;}return this.t0+n*per;}
@@ -351,23 +413,43 @@ class SSTVDecoder{
   }
   line(){
     const m=this.m,per=this.ms(m.period),L=this.ms(m.sync),n=this.n;
-    const pred=this.predict(n),W=this.ms(n<4?6:2.5);
+    /* fenêtre de recherche : large au début, étroite une fois calé,
+       une période entière si on a perdu la sync (trou dans le son, saut de lecture) */
+    const pred=this.predict(n),W=this.lost>=2?per/2:this.ms(n<4?6:2.5);
     if(pred+Math.max(per,L+W+this.ms(4))+W+4>this.avail())return false;
     /* 1) fenêtre de la sync : moyenne minimale ; 2) fin du plateau ; 3) front montant précis */
     const st=Math.max(1,Math.round(this.fs/8000));
     let bm=1e9,bp=Math.round(pred);
     for(let p=Math.round(pred-W);p<=pred+W;p+=st){const mm=this.mean(p,p+L);if(mm<bm){bm=mm;bp=p;}}
-    let pe=bp;for(let p=bp;p<=pred+W+this.ms(2);p+=st){if(this.mean(p,p+L)<bm+25)pe=p;else break;}
+    let pe=bp;for(let p=bp;p<=bp+this.ms(3);p+=st){if(this.mean(p,p+L)<bm+25)pe=p;else break;}
     let best=-1e9,e0=Math.round(pe+L);const e1=this.ms(1),e2=this.ms(2);
     for(let e=Math.round(pe+L-this.ms(1.5));e<=pe+L+this.ms(1.5);e++){const d=this.mean(e,e+e1)-this.mean(e-e2,e);if(d>best){best=d;e0=e;}}
     bp=Math.round(e0-L);
-    const ok=bm<1350&&best>150;
-    if(ok){this.pts.push([n,bp]);if(this.pts.length>=4)this.refit();}
-    const q=this.fit&&this.pts.length>=6?this.fit[0]+this.fit[1]*n:(ok?bp:pred);
+    const ok=bm<1350&&best>150,tol=this.ms(1.5);
+    let q;
+    if(!this.fit||this.pts.length<6){
+      if(ok){this.pts.push([n,bp]);if(this.pts.length>=4)this.refit();}
+      q=ok?bp:pred;this.lost=ok?0:this.lost+1;
+    }else{
+      const fp=this.fit[0]+this.fit[1]*n,r=bp-fp;
+      if(ok&&Math.abs(r)<tol){this.pts.push([n,bp]);if(this.pts.length>40)this.pts.shift();this.refit();this.cand=[];this.lost=0;q=this.fit[0]+this.fit[1]*n;}
+      else if(ok){
+        /* sync nette mais hors de la cadence : soit un parasite, soit un saut.
+           Deux syncs consécutives qui confirment le même décalage => on se recale. */
+        const c=this.cand,lc=c[c.length-1];
+        if(lc&&lc[0]===n-1&&Math.abs(lc[2]-r)<tol){
+          this.fit=[this.fit[0]+r,this.fit[1]];this.pts=[[lc[0],lc[1]],[n,bp]];this.cand=[];this.lost=0;
+          this.log('Resynchronisation ligne '+n+' (décalage '+(r*1000/this.fs).toFixed(1)+' ms)');
+        }else{c.push([n,bp,r]);if(c.length>4)c.shift();this.lost++;}
+        q=bp;
+      }else{this.lost++;q=fp;}
+    }
     this.decodeLine(q,n);
     this.n++;
     this.opt.onProgress&&this.opt.onProgress(this.n,m.H,ok);
-    if(this.n>=m.H){this.state='search';this.scan=Math.round(q+per);this.opt.onDone&&this.opt.onDone(m);}
+    if(this.n>=m.H){this.state='search';this.scan=Math.round(q+per);
+      /* les éventuelles dernières lignes de cette image ne doivent pas relancer une image « sans VIS » */
+      this.quiet=Math.round(q+per+this.ms(15*m.period));this.opt.onDone&&this.opt.onDone(m);}
     return true;
   }
   val(a,b){return(this.mean(a,b)-1500)*255/800;}
@@ -548,7 +630,7 @@ dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag');}
 dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
 dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(f)loadImage(f);});
 $('saveWav').addEventListener('click',()=>{if(enc)saveFile(enc.name,enc.blob,$('txStatus'));});
-$('toRx').addEventListener('click',()=>{if(!enc)return;cur={samples:enc.samples,fs:enc.fs,name:enc.name};decodeFast();if(innerWidth<=960)$('rx').scrollIntoView({behavior:'smooth'});});
+$('toRx').addEventListener('click',()=>{if(!enc)return;cancelSeq();cur={samples:enc.samples,fs:enc.fs,name:enc.name};decodeFast();if(innerWidth<=960)$('rx').scrollIntoView({behavior:'smooth'});});
 let rsz;new ResizeObserver(()=>{clearTimeout(rsz);rsz=setTimeout(drawTxSpec,120);}).observe($('txWf'));
 
 /* ---------- Réception ---------- */
@@ -595,10 +677,10 @@ function uiCallbacks(){
 }
 function stopAll(){
   job++;
-  if(live){try{live.src&&live.src.stop();}catch(e){}try{live.proc.disconnect();}catch(e){}if(live.stream)live.stream.getTracks().forEach(t=>t.stop());live=null;}
+  if(live){if(live.timer)clearInterval(live.timer);try{live.src&&live.src.stop();}catch(e){}try{live.proc&&live.proc.disconnect();}catch(e){}try{live.node&&live.node.disconnect();}catch(e){}if(live.stream)live.stream.getTracks().forEach(t=>t.stop());live=null;}
   setProg(0,0);
 }
-function decodeFast(){
+function decodeFast(onEnd){
   if(!cur){$('rxStatus').textContent='Ouvrez d\'abord un fichier audio.';return;}
   stopAll();const me=job,{samples,fs}=cur;dec=newDecoder(fs);
   $('rxStatus').textContent='Recherche de l\'en-tête VIS…';logLine('Décodage de '+cur.name);
@@ -608,26 +690,57 @@ function decodeFast(){
     const t=performance.now();
     while(i<samples.length&&performance.now()-t<24){const c=samples.subarray(i,i+CH);dec.push(c);wf.push(c);i+=CH;}
     if(i<samples.length)setTimeout(tick,0);
-    else{setProg(0,0);if(dec.state==='image')$('rxStatus').textContent=`Fin du fichier à la ligne ${dec.n} / ${dec.m.H}.`;else if(!dec.m){$('rxStatus').textContent='Aucun en-tête VIS trouvé. Essayez de forcer le mode.';logLine('Aucun signal SSTV reconnu');}}
+    else{setProg(0,0);if(dec.state==='image')$('rxStatus').textContent=`Fin du fichier à la ligne ${dec.n} / ${dec.m.H}.`;else if(!dec.m){$('rxStatus').textContent='Aucun en-tête VIS trouvé. Essayez de forcer le mode.';logLine('Aucun signal SSTV reconnu');}onEnd&&onEnd(dec);}
   };
   tick();
 }
 function getCtx(){if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();return actx;}
+/* Capture micro : AudioWorklet (fil audio dédié, les blocs ne sont jamais perdus),
+   repli sur ScriptProcessor pour les vieux navigateurs. */
+const WORKLET=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.k=0;}
+process(i){const x=i[0]&&i[0][0];if(x){for(let n=0;n<x.length;n++){this.b[this.k++]=x[n];if(this.k===2048){this.port.postMessage(this.b);this.b=new Float32Array(2048);this.k=0;}}}return true;}}
+registerProcessor('sstv-tap',Tap);`;
+let workletReady=null;
 async function startLive(node,extra){
   const ctx=getCtx();await ctx.resume();
-  const proc=ctx.createScriptProcessor(4096,1,1);dec=newDecoder(ctx.sampleRate);
-  proc.onaudioprocess=e=>{const x=new Float32Array(e.inputBuffer.getChannelData(0));dec.push(x);wf.push(x);e.outputBuffer.getChannelData(0).fill(0);};
-  node.connect(proc);proc.connect(ctx.destination);
-  live=Object.assign({proc},extra);
+  const me=job;dec=newDecoder(ctx.sampleRate);
+  const feed=x=>{if(me!==job)return;dec.push(x);wf.push(x);};
+  try{
+    if(!ctx.audioWorklet)throw 0;
+    if(!workletReady){const u=URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'}));workletReady=ctx.audioWorklet.addModule(u);}
+    await workletReady;
+    const tap=new AudioWorkletNode(ctx,'sstv-tap',{numberOfInputs:1,numberOfOutputs:0});
+    tap.port.onmessage=e=>feed(e.data);node.connect(tap);
+    live=Object.assign({node:tap},extra);
+  }catch(e){
+    const proc=ctx.createScriptProcessor(4096,1,1);
+    proc.onaudioprocess=e=>{feed(new Float32Array(e.inputBuffer.getChannelData(0)));e.outputBuffer.getChannelData(0).fill(0);};
+    node.connect(proc);proc.connect(ctx.destination);
+    live=Object.assign({proc},extra);
+  }
 }
-async function decodePlay(){
+/* Lire et décoder : on joue le son, et on donne au décodeur les échantillons
+   ORIGINAUX du fichier jusqu'à la position de lecture. Pas de capture audio,
+   donc rien ne peut être perdu ni rééchantillonné : même résultat que « Décoder ». */
+async function decodePlay(onEnd){
   if(!cur){$('rxStatus').textContent='Ouvrez d\'abord un fichier audio.';return;}
   stopAll();
   try{
-    const ctx=getCtx(),buf=ctx.createBuffer(1,cur.samples.length,cur.fs);buf.copyToChannel(cur.samples,0);
+    const ctx=getCtx();await ctx.resume();
+    const {samples,fs}=cur,buf=ctx.createBuffer(1,samples.length,fs);buf.copyToChannel(samples,0);
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
-    await startLive(src,{src});const me=job;src.onended=()=>{if(me===job){stopAll();logLine('Lecture terminée');}};src.start();
-    $('rxStatus').textContent='Lecture en cours, recherche de l\'en-tête VIS…';logLine('Lecture et décodage en temps réel');
+    const me=job;dec=newDecoder(fs);
+    let i=0;const t0=ctx.currentTime+0.05,CH=Math.round(fs*0.05);
+    const tick=()=>{
+      if(me!==job)return;
+      const target=Math.min(samples.length,Math.floor((ctx.currentTime-t0)*fs)),t=performance.now();
+      while(i<target&&performance.now()-t<30){const c=samples.subarray(i,Math.min(i+CH,target));dec.push(c);wf.push(c);i+=c.length;}
+      if(i>=samples.length){stopAll();logLine('Lecture terminée');finish();}
+    };
+    const finish=()=>{if(dec.state==='image')$('rxStatus').textContent=`Fin du fichier à la ligne ${dec.n} / ${dec.m.H}.`;else if(!dec.m){$('rxStatus').textContent='Aucun en-tête VIS trouvé. Essayez de forcer le mode.';logLine('Aucun signal SSTV reconnu');}onEnd&&onEnd(dec);};
+    src.start(t0);
+    live={src,timer:setInterval(tick,40)};
+    $('rxStatus').textContent='Lecture en cours, recherche de l\'en-tête VIS…';logLine('Lecture et décodage de '+cur.name);
   }catch(e){$('rxStatus').textContent='Lecture audio impossible : '+e.message;}
 }
 async function decodeMic(){
@@ -638,27 +751,152 @@ async function decodeMic(){
     $('rxStatus').textContent='Écoute du micro : en attente d\'un en-tête VIS…';logLine('Micro ouvert');
   }catch(e){$('rxStatus').textContent='Micro indisponible ici. Dans Claude il est bloqué : enregistrez la page et ouvrez-la en local.';}
 }
+async function readAudio(file){
+  const ab=await file.arrayBuffer(),b=await getCtx().decodeAudioData(ab);
+  const n=b.length,mix=new Float32Array(n);
+  for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)mix[i]+=d[i]/b.numberOfChannels;}
+  return {samples:mix,fs:b.sampleRate};
+}
 async function loadAudio(file){
-  stopAll();$('rxStatus').textContent='Lecture de '+file.name+'…';
-  try{
-    const ab=await file.arrayBuffer(),ab2=await getCtx().decodeAudioData(ab);
-    const n=ab2.length,mix=new Float32Array(n);
-    for(let c=0;c<ab2.numberOfChannels;c++){const d=ab2.getChannelData(c);for(let i=0;i<n;i++)mix[i]+=d[i]/ab2.numberOfChannels;}
-    cur={samples:mix,fs:ab2.sampleRate,name:file.name};logLine(`${file.name} : ${fmt(n/ab2.sampleRate)} s à ${ab2.sampleRate} Hz`);decodeFast();
-  }catch(e){$('rxStatus').textContent='Format audio non reconnu : '+file.name;}
+  cancelSeq();stopAll();$('rxStatus').textContent='Lecture de '+file.name+'…';
+  try{const a=await readAudio(file);cur={...a,name:file.name};logLine(`${file.name} : ${fmt(a.samples.length/a.fs)} s à ${a.fs} Hz`);decodeFast();}
+  catch(e){$('rxStatus').textContent='Format audio non reconnu : '+file.name;}
 }
 $('audFile').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadAudio(f);e.target.value='';});
 const rd=$('rxDrop');
 rd.addEventListener('dragover',e=>{e.preventDefault();rd.classList.add('drag');});
 rd.addEventListener('dragleave',()=>rd.classList.remove('drag'));
 rd.addEventListener('drop',e=>{e.preventDefault();rd.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)loadAudio(f);});
-$('decFast').addEventListener('click',decodeFast);
-$('decPlay').addEventListener('click',decodePlay);
-$('decMic').addEventListener('click',decodeMic);
-$('decStop').addEventListener('click',()=>{stopAll();$('rxStatus').textContent='Arrêté.';});
+$('decFast').addEventListener('click',()=>{cancelSeq();decodeFast();});
+$('decPlay').addEventListener('click',()=>{cancelSeq();decodePlay();});
+$('decMic').addEventListener('click',()=>{cancelSeq();decodeMic();});
+$('decStop').addEventListener('click',()=>{cancelSeq();stopAll();$('rxStatus').textContent='Arrêté.';});
 $('savePng').addEventListener('click',()=>rxc.toBlob(b=>b&&saveFile('sstv_decode.png',b,$('rxStatus')),'image/png'));
 $('rxMode').addEventListener('change',()=>store.set('rx',$('rxMode').value));
 $('rxSpeed').addEventListener('change',()=>store.set('rxk',$('rxSpeed').value));
+
+/* ---------- Séquence stop motion ---------- */
+let seq=[],seqId=0,seqJob=0,seqCur=null,film=null,filmOn=null,dragId=null;
+const frames=new Map(),pl=$('pl'),fc=$('filmImg'),fg=fc.getContext('2d');
+const natural=(a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true,sensitivity:'base'});
+function seqMsg(t){$('seqStatus').textContent=t;}
+function cancelSeq(){if(seqCur!==null||seqJob){seqJob++;}if(seqCur!==null){seqCur=null;renderPl();}}
+function showFrame(fr,id){
+  fc.width=fr.img.width;fc.height=fr.img.height;fg.putImageData(fr.img,0,0);$('filmOver').style.display='none';
+  filmOn=id;$('strip').querySelectorAll('figure').forEach(f=>f.classList.toggle('on',+f.dataset.id===id));
+}
+function renderPl(){
+  pl.innerHTML='';
+  seq.forEach((it,i)=>{
+    const li=document.createElement('li'),fr=frames.get(it.id);
+    li.draggable=true;li.dataset.id=it.id;if(it.id===seqCur)li.className='cur';
+    const st=fr?(fr.ok?(fr.full?' · décodé':' · incomplet'):' · aucun signal'):'';
+    li.innerHTML=`<span class="num">${i+1}</span><span class="nm"></span><span class="st${fr&&!fr.ok?' bad':''}">${fmt(it.samples.length/it.fs)} s${st}</span>`+
+      `<button class="btn mini" type="button" data-a="up" aria-label="Monter">↑</button><button class="btn mini" type="button" data-a="down" aria-label="Descendre">↓</button><button class="btn mini" type="button" data-a="del" aria-label="Retirer">✕</button>`;
+    li.querySelector('.nm').textContent=it.name;li.title=it.name;
+    pl.appendChild(li);
+  });
+  const tot=seq.reduce((s,it)=>s+it.samples.length/it.fs,0);
+  $('seqInfo').textContent=seq.length?`${seq.length} fichier${seq.length>1?'s':''} · ${fmt(tot)} s de son`:'Liste vide';
+  renderStrip();
+}
+function renderStrip(){
+  const st=$('strip');st.innerHTML='';let k=0;
+  seq.forEach(it=>{
+    const fr=frames.get(it.id);if(!fr||!fr.ok)return;k++;
+    const f=document.createElement('figure'),c=document.createElement('canvas');
+    f.dataset.id=it.id;if(it.id===filmOn)f.className='on';
+    c.width=fr.img.width;c.height=fr.img.height;c.getContext('2d').putImageData(fr.img,0,0);
+    f.appendChild(c);f.insertAdjacentHTML('beforeend',`<figcaption>${k}</figcaption>`);
+    f.addEventListener('click',()=>{stopFilm();showFrame(fr,it.id);});
+    st.appendChild(f);
+  });
+  if(!k)st.innerHTML='<p class="note">Les images du film apparaîtront ici, dans l\'ordre de la liste.</p>';
+}
+async function addFiles(files){
+  files=[...files].filter(f=>/^audio\//.test(f.type)||/\.(wav|mp3|ogg|flac|m4a)$/i.test(f.name)).sort((a,b)=>natural(a,b));
+  if(!files.length)return;
+  let ok=0;
+  for(const f of files){
+    seqMsg(`Lecture de ${f.name}…`);
+    try{const a=await readAudio(f);seq.push({id:++seqId,name:f.name,...a});ok++;renderPl();}
+    catch(e){logLine('Format audio non reconnu : '+f.name);}
+  }
+  seqMsg(`${ok} fichier${ok>1?'s':''} ajouté${ok>1?'s':''}${ok<files.length?` (${files.length-ok} illisible${files.length-ok>1?'s':''})`:''}. Vérifiez l'ordre puis lancez le décodage.`);
+}
+function move(id,to){const i=seq.findIndex(it=>it.id===id);if(i<0||to<0||to>=seq.length||to===i)return;const[it]=seq.splice(i,1);seq.splice(to,0,it);renderPl();}
+pl.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const id=+b.closest('li').dataset.id,i=seq.findIndex(it=>it.id===id),a=b.dataset.a;
+  if(a==='up')move(id,i-1);else if(a==='down')move(id,i+1);
+  else{if(seqCur===id)return seqMsg('Ce fichier est en cours de décodage.');seq.splice(i,1);frames.delete(id);renderPl();}
+});
+pl.addEventListener('dragstart',e=>{const li=e.target.closest('li');if(!li)return;dragId=+li.dataset.id;li.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',String(dragId));}catch(_){} });
+pl.addEventListener('dragend',()=>{dragId=null;pl.querySelectorAll('li').forEach(l=>l.classList.remove('dragging','over'));});
+pl.addEventListener('dragover',e=>{if(dragId===null)return;e.preventDefault();const li=e.target.closest('li');pl.querySelectorAll('li.over').forEach(l=>l!==li&&l.classList.remove('over'));if(li&&+li.dataset.id!==dragId)li.classList.add('over');});
+pl.addEventListener('drop',e=>{if(dragId===null)return;e.preventDefault();e.stopPropagation();const li=e.target.closest('li');
+  const to=li?seq.findIndex(it=>it.id===+li.dataset.id):seq.length-1;const id=dragId;dragId=null;move(id,to);});
+const sp=$('seqPanel');
+sp.addEventListener('dragover',e=>{if(dragId!==null)return;if([...e.dataTransfer.types].includes('Files')){e.preventDefault();sp.classList.add('drag');}});
+sp.addEventListener('dragleave',e=>{if(!sp.contains(e.relatedTarget))sp.classList.remove('drag');});
+sp.addEventListener('drop',e=>{sp.classList.remove('drag');if(dragId!==null||!e.dataTransfer.files.length)return;e.preventDefault();addFiles(e.dataTransfer.files);});
+$('seqFiles').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='';});
+$('seqAddTx').addEventListener('click',()=>{
+  if(!enc)return seqMsg('Préparez d\'abord une image dans « Émission ».');
+  const name=`${String(seq.length+1).padStart(2,'0')}_${enc.name}`;
+  seq.push({id:++seqId,name,samples:enc.samples,fs:enc.fs});renderPl();seqMsg(`${name} ajouté. Changez d'image à gauche puis ajoutez la suivante.`);
+});
+$('seqSort').addEventListener('click',()=>{seq.sort(natural);renderPl();});
+$('seqClear').addEventListener('click',()=>{cancelSeq();stopFilm();seq=[];frames.clear();filmOn=null;fg.clearRect(0,0,fc.width,fc.height);$('filmOver').style.display='';renderPl();seqMsg('');});
+async function runSeq(play){
+  if(!seq.length)return seqMsg('Ajoutez d\'abord des fichiers .wav.');
+  stopFilm();cancelSeq();const me=++seqJob,list=[...seq];
+  for(const it of list)frames.delete(it.id);renderPl();
+  for(let i=0;i<list.length;i++){
+    const it=list[i];if(!seq.includes(it))continue;
+    seqCur=it.id;renderPl();seqMsg(`Fichier ${i+1} / ${list.length} : ${it.name}`);
+    cur={samples:it.samples,fs:it.fs,name:it.name};
+    const d=await new Promise(res=>play?decodePlay(res):decodeFast(res));
+    if(me!==seqJob)return;
+    const ok=!!(d&&d.m),fr={ok,full:ok&&d.state!=='image',img:ok?rxg.getImageData(0,0,rxc.width,rxc.height):null};
+    frames.set(it.id,fr);renderPl();if(ok)showFrame(fr,it.id);
+  }
+  seqCur=null;renderPl();
+  const n=list.filter(it=>frames.get(it.id)?.ok).length;
+  seqMsg(`Séquence terminée : ${n} image${n>1?'s':''} sur ${list.length} fichier${list.length>1?'s':''}.`+(n>1?' Cliquez sur « Rejouer le film ».':''));
+}
+$('seqFast').addEventListener('click',()=>runSeq(false));
+$('seqPlay').addEventListener('click',()=>runSeq(true));
+$('seqStop').addEventListener('click',()=>{cancelSeq();stopAll();stopFilm();seqMsg('Séquence arrêtée.');});
+function stopFilm(){if(film){clearInterval(film);film=null;}}
+function playFilm(){
+  const list=seq.filter(it=>frames.get(it.id)?.ok);
+  if(!list.length)return seqMsg('Aucune image décodée : lancez d\'abord « Décoder la séquence ».');
+  stopFilm();let i=0;
+  const step=()=>{
+    if(i>=list.length){if($('loop').checked)i=0;else{stopFilm();seqMsg('Film terminé.');return;}}
+    const it=list[i];if(!frames.get(it.id)){stopFilm();return;}
+    showFrame(frames.get(it.id),it.id);seqMsg(`Film : image ${i+1} / ${list.length} · ${$('fps').value} images/s`);i++;
+  };
+  step();film=setInterval(step,1000/+$('fps').value);
+}
+$('filmPlay').addEventListener('click',playFilm);
+$('filmStop').addEventListener('click',()=>{stopFilm();seqMsg('Film en pause.');});
+$('fps').addEventListener('change',()=>{store.set('fps',$('fps').value);if(film)playFilm();});
+$('filmSave').addEventListener('click',async()=>{
+  const list=seq.filter(it=>frames.get(it.id)?.ok);
+  if(!list.length)return seqMsg('Aucune image à enregistrer.');
+  seqMsg('Préparation du .zip…');
+  const files=[];
+  for(let i=0;i<list.length;i++){
+    const img=frames.get(list[i].id).img,c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').putImageData(img,0,0);
+    const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+    files.push({name:`image_${String(i+1).padStart(3,'0')}.png`,blob});
+  }
+  saveFile('sstv_film.zip',await zipMany(files),$('seqStatus'));
+});
+$('fps').value=store.get('fps','4');
+renderPl();
 
 /* ---------- Démarrage : mire encodée puis décodée ---------- */
 const sm=store.get('mode','r36');const r=document.getElementById('m-'+sm);if(r)r.checked=true;
