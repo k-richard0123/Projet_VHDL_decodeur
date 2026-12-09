@@ -48,8 +48,8 @@ set_property -dict { PACKAGE_PIN V10 IOSTANDARD LVCMOS33 } [get_ports sw_libre]
 ## SW14 : choix du mode (bas = Robot 8, haut = Robot 36)
 set_property -dict { PACKAGE_PIN U11 IOSTANDARD LVCMOS33 } [get_ports sw_mode]
 set_property -dict { PACKAGE_PIN U12 IOSTANDARD LVCMOS33 } [get_ports sw_couleur]   ;# SW13 : couleur
-set_property -dict { PACKAGE_PIN T13 IOSTANDARD LVCMOS33 } [get_ports sw_x2]        ;# SW11 : vitesse x2
-set_property -dict { PACKAGE_PIN H6  IOSTANDARD LVCMOS33 } [get_ports sw_x4]        ;# SW12 : vitesse x4
+set_property -dict { PACKAGE_PIN T13 IOSTANDARD LVCMOS33 } [get_ports sw_x2]        ;# SW11 : vitesse x2 (x8 avec SW12)
+set_property -dict { PACKAGE_PIN H6  IOSTANDARD LVCMOS33 } [get_ports sw_x4]        ;# SW12 : vitesse x4 (x8 avec SW11)
 
 ## LED0 .. LED15
 set_property -dict { PACKAGE_PIN H17 IOSTANDARD LVCMOS33 } [get_ports {led[0]}]

@@ -10,11 +10,11 @@
 -- 1 a chaque microseconde, donc T sort directement en microsecondes.
 -- (Avant : horloge 1 MHz fabriquee par de la logique -> 2e domaine d'horloge.)
 --
--- VITESSE x1 / x2 / x4 : toplvl fournit sur "tick_1us" un tick k fois plus
+-- VITESSE x1 / x2 / x4 / x8 : toplvl fournit sur "tick_1us" un tick k fois plus
 -- rapide (toutes les 1/k us). Un son accelere x k (frequences x k) donne alors
 -- EXACTEMENT les memes valeurs de T (en ticks) qu'un son normal (en us), et le
 -- passe-bas, calcule par tick, voit sa coupure multipliee par k (2,5 kHz ->
--- 5 kHz -> 10 kHz). Ce bloc n'a donc pas besoin de connaitre k.
+-- 5 kHz -> 10 kHz -> 20 kHz). Ce bloc n'a donc pas besoin de connaitre k.
 --
 --L'ensemble de l'explication sur les 1/2 T, bandeaux,... peut sembler compliquer mais ce n'est qu'un principe d'hysteresis
 --qui se comprend tres facilement avec un dessin tel que celui ci

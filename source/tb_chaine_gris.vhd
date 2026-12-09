@@ -9,10 +9,10 @@
 -- Le signal audio sinusoidal est converti en PDM par un modulateur sigma-delta
 -- d'ordre 1, comme le fait le vrai micro.
 --
--- Generique VITESSE (1, 2 ou 4) : le son est accelere d'autant (durees / k,
+-- Generique VITESSE (1, 2, 4 ou 8) : le son est accelere d'autant (durees / k,
 -- frequences x k), le tick du decodeur bat toutes les 1/k us et luminance
 -- recoit pas = k, exactement comme dans toplvl. Avec VITESSE = 4, la ligne
--- dure ~18 ms au lieu de 72 ms.
+-- dure ~18 ms au lieu de 72 ms (~9 ms avec VITESSE = 8).
 --   GHDL :   ghdl -r --std=08 tb_chaine_gris -gVITESSE=4
 --   Vivado : Settings > Simulation > Generics : VITESSE=4
 --
@@ -26,21 +26,30 @@ use ieee.numeric_std.all;
 use ieee.math_real.all;
 
 entity tb_chaine_gris is
-    generic ( VITESSE : integer := 1 );      -- facteur k : 1, 2 ou 4
+    generic ( VITESSE : integer := 1 );      -- facteur k : 1, 2, 4 ou 8
 end tb_chaine_gris;
 
 architecture sim of tb_chaine_gris is
 
     constant PERIODE_CLK : time := 10 ns;
-    constant DEBUT_LIGNE : real := 0.005;      -- 5 ms de 1500 Hz avant la 1re synchro
+    -- 5 ms REELLES de 1500 Hz avant la 1re synchro, quelle que soit la vitesse
+    -- (temps du son normal : 5 ms x k). Le filtre anti-continu de PDC_sig16 met
+    -- ~2 ms a se caler : en x8, un preambule de 5/8 ms ne lui suffisait pas.
+    constant DEBUT_LIGNE : real := 0.005 * real(VITESSE);
     constant AMPLITUDE   : real := 0.05;       -- amplitude du son (pleine echelle = 1) : son FAIBLE
     constant DECALAGE    : real := 0.05;       -- composante continue du micro (doit etre supprimee)
     constant TROU_US     : integer := 500;
+    -- micro a 3,125 MHz en x8, comme toplvl
+    function micro_rapide(k : integer) return std_logic is
+    begin
+        if k = 8 then return '1'; else return '0'; end if;
+    end function;
+    constant MIC_RAPIDE  : std_logic := micro_rapide(VITESSE);
     constant HYST_128    : std_logic_vector(14 downto 0) := std_logic_vector(to_unsigned(128, 15));
 
     signal clk        : std_logic := '0';
     signal rst        : std_logic := '1';
-    signal div_1us    : integer range 0 to 99 := 0;      -- compte jusqu'a 100/k - 1
+    signal div_1us    : integer range 0 to 99 := 0;      -- accumulateur de phase (comme toplvl)
     signal tick_1us   : std_logic := '0';
 
     signal data_pdm   : std_logic := '0';
@@ -86,8 +95,9 @@ begin
     p_tick : process(clk)
     begin
         if rising_edge(clk) then
-            if div_1us = 100 / VITESSE - 1 then div_1us <= 0; tick_1us <= '1';
-            else div_1us <= div_1us + 1; tick_1us <= '0'; end if;
+            -- meme accumulateur que toplvl : tick en moyenne toutes les 100/k cycles
+            if div_1us + VITESSE >= 100 then div_1us <= div_1us + VITESSE - 100; tick_1us <= '1';
+            else div_1us <= div_1us + VITESSE; tick_1us <= '0'; end if;
         end if;
     end process;
 
@@ -120,7 +130,7 @@ begin
     ----------------------------------------------------------------------------
     u_mic : entity work.PDC_sig16
         port map ( clk_100mhz => clk, reset => rst, data_pdm => data_pdm,
-                   front_ech => '0', clk_mic => clk_mic, lr_sel => open,
+                   front_ech => '0', rapide => MIC_RAPIDE, clk_mic => clk_mic, lr_sel => open,
                    pcm_data => pcm, sample_val => open );
 
     u_per : entity work.perio_metre

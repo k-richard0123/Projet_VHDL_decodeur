@@ -22,10 +22,10 @@
 -- A la fin de chaque pixel chroma x : sortie (Y, Cr, Cb, x) + impulsion pix_val.
 -- Apres le dernier pixel (ou si une synchro coupe la ligne) : line_end.
 --
--- VITESSE x1 / x2 / x4 (entree "pas") : meme principe que "luminance".
+-- VITESSE x1 / x2 / x4 / x8 (entree "pas") : meme principe que "luminance".
 --   timer compte en cycles de reference (son normal) et avance de "pas" par
 --   cycle 100 MHz ; le reste est conserve (137,5 us = 13 750 cycles n'est pas
---   multiple de 4 : sans ce report, la ligne deriverait). SEUIL_T est en ticks
+--   multiple de 8 : sans ce report, la ligne deriverait). SEUIL_T est en ticks
 --   (meme unite que T), donc valable a toutes les vitesses.
 --------------------------------------------------------------------------------
 library ieee;
@@ -57,7 +57,7 @@ entity chrominance is
         pix_val  : out std_logic;                        -- '1' 1 cycle : Y,Cr,Cb,x valides
         line_end : out std_logic;                        -- '1' 1 cycle : fin de la ligne couleur
         paire    : out std_logic;                        -- debug : '1' si ligne Cr
-        pas      : in  integer range 1 to 4 := 1         -- facteur de vitesse k (1, 2 ou 4)
+        pas      : in  integer range 1 to 8 := 1         -- facteur de vitesse k (1, 2, 4 ou 8)
     );
 end entity chrominance;
 
@@ -75,7 +75,7 @@ architecture rtl of chrominance is
 
     type etat_t is (ATTENTE, SEP, PALIER, SCAN_C);
     signal etat   : etat_t := ATTENTE;
-    signal timer  : integer range 0 to SEP_CYC + 4 := 0;
+    signal timer  : integer range 0 to SEP_CYC + 8 := 0;
     signal x      : integer range 0 to 319 := 0;
     signal vote   : integer range -VOTE_FIN to VOTE_FIN := 0;   -- >0 : Cr, <0 : Cb
     signal est_cr : std_logic := '1';

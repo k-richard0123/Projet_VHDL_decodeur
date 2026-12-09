@@ -25,9 +25,10 @@
  *   -r TAUX   fréquence d'échantillonnage en Hz (défaut 44100)
  *   -v VOL    amplitude 0.0–1.0 (défaut 0.8)
  *   -p FICH   enregistre aussi l'image redimensionnée en .ppm (aperçu)
- *   -k K      vitesse 1, 2 ou 4 (défaut 1) : durées divisées par K et
+ *   -k K      vitesse 1, 2, 4 ou 8 (défaut 1) : durées divisées par K et
  *             fréquences multipliées par K (son K fois plus court).
- *             Le décodeur FPGA doit être réglé sur la même vitesse (SW11/SW12).
+ *             Le décodeur FPGA doit être réglé sur la même vitesse (SW11/SW12,
+ *             les deux en haut = x8). En x8, -r 88200 est conseillé.
  *   -h        aide
  *
  * Références de timing : J.L. Barber, "Proposal for SSTV Mode Specifications"
@@ -119,7 +120,7 @@ static int wav_close(Wav *w)
     return fclose(w->f);
 }
 
-/* Facteur de vitesse (option -k) : 1, 2 ou 4 */
+/* Facteur de vitesse (option -k) : 1, 2, 4 ou 8 */
 static double g_k = 1.0;
 
 /* Émet une fréquence pendant 'ms' millisecondes (durées de la norme ;
@@ -376,7 +377,7 @@ static void usage(const char *prog)
         "  -r TAUX   fréquence d'échantillonnage (défaut : 44100)\n"
         "  -v VOL    amplitude 0.0-1.0 (défaut : 0.8)\n"
         "  -p FICH   enregistre l'image redimensionnée en .ppm\n"
-        "  -k K      vitesse 1 | 2 | 4 (défaut : 1), son K fois plus court\n"
+        "  -k K      vitesse 1 | 2 | 4 | 8 (défaut : 1), son K fois plus court\n"
         "Formats d'entrée : JPG, PNG, BMP, GIF, TGA, PSD, PNM...\n", prog);
 }
 
@@ -421,7 +422,7 @@ int main(int argc, char **argv)
     if (!in || !out) { usage(argv[0]); return 1; }
     if (rate < 8000 || rate > 192000) { fprintf(stderr, "Taux invalide (8000-192000)\n"); return 1; }
     if (vol <= 0.0 || vol > 1.0)      { fprintf(stderr, "Volume invalide (0-1)\n"); return 1; }
-    if (g_k != 1.0 && g_k != 2.0 && g_k != 4.0) { fprintf(stderr, "Vitesse invalide (1, 2 ou 4)\n"); return 1; }
+    if (g_k != 1.0 && g_k != 2.0 && g_k != 4.0 && g_k != 8.0) { fprintf(stderr, "Vitesse invalide (1, 2, 4 ou 8)\n"); return 1; }
     if (2600.0 * g_k > rate / 2.0) {
         fprintf(stderr, "Taux trop bas pour la vitesse x%g : utilisez -r %ld ou plus\n", g_k, (long)(11025 * g_k));
         return 1;

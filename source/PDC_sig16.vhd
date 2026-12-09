@@ -2,7 +2,7 @@
 -- Etage 0 : micro PDM -> echantillons PCM signes 16 bits
 --
 --  * Tout tourne sur l'horloge 100 MHz (un seul domaine d'horloge).
---    clk_mic (~2,38 MHz) est produit par un compteur et sort seulement vers
+--    clk_mic (~2,38 MHz, ou 3,125 MHz si "rapide" = '1') est produit par un compteur et sort seulement vers
 --    la broche du micro : il ne sert jamais d'horloge a l'interieur du FPGA.
 --  * Le bit PDM est echantillonne juste avant le front montant de clk_mic
 --    (lr_sel = '0' : donnee valide sur le front montant).
@@ -14,6 +14,14 @@
 --      brut   = (somme2 - 2048) * 8                         : -16384 .. +16384
 --      pcm    = brut - moyenne(brut)   (suppression du continu, passe-haut ~90 Hz)
 --    Le signal sorti est donc toujours CENTRE SUR 0, meme si le micro a un decalage.
+--
+--  * Entree "rapide" (vitesse x8) : clk_mic passe a 3,125 MHz (100 / (2*16)),
+--    dans la plage du micro (1 a 3,3 MHz). En x8 le son monte a 18,4 kHz et le
+--    periodemetre compte en 1/8 us : a 2,38 MHz un echantillon dure 3,4 ticks,
+--    a 3,125 MHz 2,6 ticks, et le filtre (nul a 49 kHz au lieu de 37 kHz)
+--    attenue moins les aigus. En simulation (tb_chaine_gris, VITESSE=8)
+--    l'erreur moyenne passe de 12 a 7 niveaux de gris. En x1..x4 on garde
+--    2,38 MHz, le reglage d'origine.
 --------------------------------------------------------------------------------
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -21,7 +29,8 @@ use IEEE.NUMERIC_STD.ALL;
 
 entity PDC_sig16 is
     generic (
-        DEMI_PERIODE_MIC : integer := 21     -- 100 MHz / (2*21) = 2,38 MHz
+        DEMI_PERIODE_MIC : integer := 21;    -- 100 MHz / (2*21) = 2,38 MHz
+        DEMI_PERIODE_RAP : integer := 16     -- 100 MHz / (2*16) = 3,125 MHz (rapide = '1')
     );
     Port (
         clk_100mhz : in  std_logic;                      -- horloge systeme 100 MHz
@@ -29,6 +38,7 @@ entity PDC_sig16 is
         data_pdm   : in  std_logic;                      -- donnees PDM du micro (asynchrone)
         front_ech  : in  std_logic;                      -- '0' : lecture juste avant le front MONTANT de clk_mic
                                                          -- '1' : lecture juste avant le front DESCENDANT (debug)
+        rapide     : in  std_logic := '0';               -- '1' : clk_mic a 3,125 MHz (vitesse x8)
         clk_mic    : out std_logic;                      -- horloge vers le micro
         lr_sel     : out std_logic;                      -- selection canal (gauche)
         pcm_data   : out std_logic_vector(15 downto 0) := (others => '0');  -- echantillon PCM SIGNE (complement a 2)
@@ -78,7 +88,8 @@ begin
                 compteur_div <= 0;
                 clk_mic_r    <= '0';
 
-            elsif compteur_div = DEMI_PERIODE_MIC - 1 then
+            elsif (rapide = '0' and compteur_div >= DEMI_PERIODE_MIC - 1) or
+                  (rapide = '1' and compteur_div >= DEMI_PERIODE_RAP - 1) then   -- ">=" : sur si "rapide" change
                 compteur_div <= 0;
                 clk_mic_r    <= not clk_mic_r;
 

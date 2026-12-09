@@ -102,7 +102,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 <body>
 <header class="band top"><div class="wrap">
   <h1>Station SSTV Robot</h1>
-  <p>Transformez une image en son SSTV, puis décodez-la : Robot 8 N&amp;B, Robot 36 N&amp;B et Robot 36 couleur, à vitesse normale ou accélérée ×2 / ×4. Tout se calcule dans votre navigateur.</p>
+  <p>Transformez une image en son SSTV, puis décodez-la : Robot 8 N&amp;B, Robot 36 N&amp;B et Robot 36 couleur, à vitesse normale ou accélérée ×2 / ×4 / ×8. Tout se calcule dans votre navigateur.</p>
 </div></header>
 
 <main class="band" style="padding-top:0"><div class="wrap grid">
@@ -125,13 +125,14 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
           <input type="radio" name="txSpeed" id="k-1" value="1" checked><label for="k-1">×1</label>
           <input type="radio" name="txSpeed" id="k-2" value="2"><label for="k-2">×2</label>
           <input type="radio" name="txSpeed" id="k-4" value="4"><label for="k-4">×4</label>
+          <input type="radio" name="txSpeed" id="k-8" value="8"><label for="k-8">×8</label>
         </div>
       </div>
       <label class="f" for="fit">Cadrage
         <select id="fit"><option value="fit">Image entière</option><option value="crop">Remplir (rogner)</option><option value="stretch">Étirer</option></select>
       </label>
       <label class="f" for="rate">Échantillonnage
-        <select id="rate"><option>11025</option><option>22050</option><option selected>44100</option><option>48000</option></select>
+        <select id="rate"><option>11025</option><option>22050</option><option selected>44100</option><option>48000</option><option>88200</option><option>96000</option></select>
       </label>
     </div>
     <div class="row">
@@ -161,7 +162,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
         <select id="rxMode"><option value="">Automatique (code VIS)</option><option value="r8bw">Forcer Robot 8 N&amp;B</option><option value="r36bw">Forcer Robot 36 N&amp;B</option><option value="r36">Forcer Robot 36 couleur</option></select>
       </label>
       <label class="f" for="rxSpeed">Vitesse
-        <select id="rxSpeed"><option value="">Automatique</option><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
+        <select id="rxSpeed"><option value="">Automatique</option><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option><option value="8">×8</option></select>
       </label>
       <label class="btn" for="audFile">Ouvrir un audio…</label><input type="file" id="audFile" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a">
     </div>
@@ -228,7 +229,7 @@ td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
   </div>
   <div>
     <p class="note">Chaque émission commence par l'en-tête de calibration : 1900 Hz pendant 300 ms, 1200 Hz pendant 10 ms, 1900 Hz pendant 300 ms, puis 10 bits VIS de 30 ms (1100 Hz = 1, 1300 Hz = 0, parité paire). La sync est à 1200 Hz, le noir à 1500 Hz, le blanc à 2300 Hz.</p>
-    <p class="note"><b>Vitesse ×2 / ×4.</b> Le son est accéléré d'un facteur k : toutes les durées sont divisées par k et toutes les fréquences multipliées par k (sync 1200·k Hz, noir 1500·k Hz, blanc 2300·k Hz). C'est exactement le son normal lu k fois plus vite : Robot 8 passe de 7,9 s à 4 s (×2) ou 2 s (×4), Robot 36 de 36 s à 18 s ou 9 s. Le décodeur FPGA doit être réglé sur la même vitesse (SW11 = ×2, SW12 = ×4). Il faut un échantillonnage d'au moins 22 050 Hz en ×2 et 44 100 Hz en ×4.</p>
+    <p class="note"><b>Vitesse ×2 / ×4 / ×8.</b> Le son est accéléré d'un facteur k : toutes les durées sont divisées par k et toutes les fréquences multipliées par k (sync 1200·k Hz, noir 1500·k Hz, blanc 2300·k Hz). C'est exactement le son normal lu k fois plus vite : Robot 8 passe de 7,9 s à 4 s (×2), 2 s (×4) ou 1 s (×8), Robot 36 de 36 s à 18 s, 9 s ou 4,5 s. Le décodeur FPGA doit être réglé sur la même vitesse (SW11 = ×2, SW12 = ×4, SW11 + SW12 = ×8 ; le ×8 est expérimental sur la carte, son micro étant donné jusqu'à 15 kHz). Il faut un échantillonnage d'au moins 22 050 Hz en ×2, 44 100 Hz en ×4 et 88 200 Hz en ×8 (la page le relève toute seule) : en ×8 le blanc est à 18,4 kHz.</p>
     <p class="note">Pour la carte FPGA, utilisez Robot 8 N&amp;B ou Robot 36 couleur (SW13 en bas pour l'afficher en gris) : le mode Robot 36 N&amp;B a une autre structure de ligne et n'est pas décodé par la carte.</p>
     <p class="note">En Robot 36 couleur, les lignes paires portent R‑Y (séparateur 1500 Hz) et les impaires B‑Y (2300 Hz). La couleur est donc partagée entre deux lignes. Dans Claude, le .wav est livré dans un .zip et le micro est bloqué ; enregistrez cette page et ouvrez-la en local pour avoir les deux.</p>
   </div>
@@ -323,6 +324,28 @@ class Stream{
   push(v){const i=this.n-this.off;if(i>=this.a.length){const b=new Float64Array(this.a.length*2);b.set(this.a);this.a=b;}this.a[i]=v;this.n++;}
   at(i){return this.a[Math.min(Math.max(i,this.off),this.n-1)-this.off];}
   trim(from){const k=from-this.off;if(k<=0)return;this.a.copyWithin(0,k,this.n-this.off);this.off=from;}
+}
+
+/* Suréchantillonneur ×2 (filtre demi-bande, polyphase). Sert quand le son « normal »
+   équivalent est échantillonné trop bas (ex. micro à 48 kHz en ×8 -> 6 kHz) :
+   le décodeur travaille alors à 12 kHz et les repliements du mélangeur disparaissent. */
+class Up2{
+  constructor(N=127){
+    const M=(N-1)/2,h=new Float64Array(N);let sum=0;
+    for(let k=0;k<N;k++){const x=k-M,s=x===0?0.5:Math.sin(Math.PI*x/2)/(Math.PI*x),w=0.42-0.5*Math.cos(2*Math.PI*k/(N-1))+0.08*Math.cos(4*Math.PI*k/(N-1));h[k]=s*w;sum+=h[k];}
+    const he=[],ho=[];for(let k=0;k<N;k++)(k%2?ho:he).push(2*h[k]/sum);
+    this.L=Math.max(he.length,ho.length);while(he.length<this.L)he.push(0);while(ho.length<this.L)ho.push(0);
+    this.he=Float64Array.from(he);this.ho=Float64Array.from(ho);this.b=new Float64Array(2*this.L);this.p=0;
+  }
+  push(x){
+    const{L,he,ho,b}=this,out=new Float32Array(2*x.length);
+    for(let n=0;n<x.length;n++){
+      b[this.p]=b[this.p+L]=x[n];this.p=(this.p+1)%L;const o=this.p+L-1;
+      let y0=0,y1=0;for(let j=0;j<L;j++){const v=b[o-j];y0+=he[j]*v;y1+=ho[j]*v;}
+      out[2*n]=y0;out[2*n+1]=y1;
+    }
+    return out;
+  }
 }
 
 /* Décodeur en flux : push(échantillons) autant de fois que nécessaire */
@@ -601,7 +624,7 @@ function encodeNow(){
   const mode=txMode(),fit=$('fit').value,k=txSpeed(),m=MODES[mode];
   let fs=+$('rate').value,bump='';
   /* le son normal doit rester échantillonné à au moins 11 025 Hz après division par k */
-  if(fs/k<11025){fs=[22050,44100,48000].find(r=>r/k>=11025);$('rate').value=fs;bump=` Échantillonnage relevé à ${fs.toLocaleString('fr-FR')} Hz pour la vitesse ×${k}.`;}
+  if(fs/k<11025){fs=[22050,44100,48000,88200,96000].find(r=>r/k>=11025);$('rate').value=fs;bump=` Échantillonnage relevé à ${fs.toLocaleString('fr-FR')} Hz pour la vitesse ×${k}.`;}
   const fsEq=fs/k;
   const id=prepare(srcImg,mode,fit);
   const show=new ImageData(new Uint8ClampedArray(id.data),m.W,m.H);
@@ -642,7 +665,7 @@ function setProg(n,H){$('prog').style.width=(H?n/H*100:0)+'%';const s=$('scan');
    le premier qui trouve un en-tête VIS valide devient le décodeur actif ;
    les autres sont mis en pause jusqu'à la fin de l'image. */
 function newDecoder(fs){
-  const sel=+$('rxSpeed').value||0,ks=(sel?[sel]:[1,2,4]).filter(k=>fs/k>=8000);
+  const sel=+$('rxSpeed').value||0,ks=(sel?[sel]:[1,2,4,8]).filter(k=>fs/k>=5000);
   if(!ks.length)ks.push(1);
   const k0=sel||1;wf.reset(fs/k0);freqLabels($('rxWf'),k0);
   const multi={ds:[],active:null,last:null,
@@ -651,8 +674,8 @@ function newDecoder(fs){
     get n(){return this.active?this.active.n:0;},
     get m(){return this.active?this.active.m:this.last&&this.last.m;}};
   for(const k of ks){
-    const ui=uiCallbacks(),tag=k>1?` · ×${k}`:'';let d;
-    d=new SSTVDecoder(fs/k,{
+    const ui=uiCallbacks(),tag=k>1?` · ×${k}`:'',up=fs/k<11025?new Up2():null;let d;
+    d=new SSTVDecoder(up?2*fs/k:fs/k,{
       forced:ui.forced,
       onLog(t){if(!multi.active||multi.active===d)ui.onLog(t+tag);},
       onStart(m,why){if(multi.active&&multi.active!==d)return;multi.active=multi.last=d;if(k!==k0||!sel){wf.reset(fs/k);freqLabels($('rxWf'),k);}ui.onStart(m,why+(ks.length>1||k>1?`, vitesse ×${k}`:''));},
@@ -660,6 +683,7 @@ function newDecoder(fs){
       onProgress(n,H){if(multi.active===d)ui.onProgress(n,H);},
       onDone(m){if(multi.active===d){ui.onDone(m);multi.active=null;}}
     });
+    if(up){const p=d.push.bind(d);d.push=x=>p(up.push(x));}
     multi.ds.push(d);
   }
   return multi;
@@ -751,8 +775,31 @@ async function decodeMic(){
     $('rxStatus').textContent='Écoute du micro : en attente d\'un en-tête VIS…';logLine('Micro ouvert');
   }catch(e){$('rxStatus').textContent='Micro indisponible ici. Dans Claude il est bloqué : enregistrez la page et ouvrez-la en local.';}
 }
+/* .wav lu directement : decodeAudioData rééchantillonne tout à la fréquence de la
+   carte son (souvent 48 kHz), ce qui abîme les sons ×8 enregistrés à 88,2 / 96 kHz. */
+function parseWav(ab){
+  const v=new DataView(ab),tag=o=>String.fromCharCode(v.getUint8(o),v.getUint8(o+1),v.getUint8(o+2),v.getUint8(o+3));
+  if(ab.byteLength<44||tag(0)!=='RIFF'||tag(8)!=='WAVE')return null;
+  let o=12,fmt=null;
+  while(o+8<=ab.byteLength){
+    const id=tag(o),sz=v.getUint32(o+4,true),d=o+8;
+    if(id==='fmt '){let f=v.getUint16(d,true);if(f===0xFFFE&&sz>=26)f=v.getUint16(d+24,true);fmt={f,ch:v.getUint16(d+2,true),fs:v.getUint32(d+4,true),bits:v.getUint16(d+14,true)};}
+    else if(id==='data'&&fmt){
+      const{f,ch,fs,bits}=fmt,B=bits/8,len=Math.min(sz,ab.byteLength-d),n=Math.floor(len/(B*ch)),out=new Float32Array(n);
+      const rd=f===3&&bits===32?i=>v.getFloat32(i,true):f===3&&bits===64?i=>v.getFloat64(i,true):
+        f===1&&bits===16?i=>v.getInt16(i,true)/32768:f===1&&bits===8?i=>(v.getUint8(i)-128)/128:
+        f===1&&bits===24?i=>((v.getUint8(i)|v.getUint8(i+1)<<8|v.getInt8(i+2)<<16))/8388608:f===1&&bits===32?i=>v.getInt32(i,true)/2147483648:null;
+      if(!rd)return null;
+      for(let i=0,p=d;i<n;i++)for(let c=0;c<ch;c++,p+=B)out[i]+=rd(p)/ch;
+      return{samples:out,fs};
+    }
+    o=d+sz+(sz&1);
+  }
+  return null;
+}
 async function readAudio(file){
-  const ab=await file.arrayBuffer(),b=await getCtx().decodeAudioData(ab);
+  const ab=await file.arrayBuffer(),w=parseWav(ab);if(w)return w;
+  const b=await getCtx().decodeAudioData(ab);
   const n=b.length,mix=new Float32Array(n);
   for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)mix[i]+=d[i]/b.numberOfChannels;}
   return {samples:mix,fs:b.sampleRate};

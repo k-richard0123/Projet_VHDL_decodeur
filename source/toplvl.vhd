@@ -3,8 +3,9 @@
 --   SW14 en bas  : Robot 8  (160 x 120, chaque pixel affiche en 2 x 2, toujours N&B)
 --   SW14 en haut : Robot 36 (320 x 240)
 --   SW13         : '0' niveaux de gris, '1' COULEUR (Robot 36 seulement)
---   SW12 / SW11  : VITESSE du son  -> SW12 en haut : x4 ; sinon SW11 en haut : x2 ;
---                  les deux en bas : x1 (son SSTV standard)
+--   SW12 / SW11  : VITESSE du son  -> SW12 SW11 = bas bas : x1 (son SSTV standard)
+--                                     bas  haut : x2      haut bas : x4
+--                                     haut haut : x8
 --                  (le son x k a ses durees divisees par k et ses frequences x k)
 --
 --   micro PDM -> PDC_sig16 -> perio_metre -> detec_sync -+-> luminance --------(gris)--+
@@ -18,7 +19,10 @@
 --  * Ecran BLANC au demarrage (VRAM initialisee a 255). btn_clear le remet en
 --    blanc et ramene l'ecriture en haut de l'image.
 --  * VITESSE x k : la base de temps du decodeur "tick_t" bat toutes les 1/k us
---    (100/k cycles : 100, 50 ou 25 -> k puissance de 2, division exacte).
+--    (100/k cycles en moyenne : 100, 50, 25 ou 12,5). Accumulateur de phase :
+--    acc <- acc + k, un tick a chaque depassement de 100. En x8 les ticks sont
+--    espaces de 12 et 13 cycles en alternance (moyenne exacte 12,5, gigue 10 ns).
+--    En x1, x2, x4 c'est exactement l'ancien diviseur.
 --    perio_metre et detec_sync comptent en ticks, luminance et chrominance
 --    avancent leur compteur de "pas" = k par cycle. Tout le reste est inchange.
 --    Changer la vitesse efface l'ecran (comme btn_clear).
@@ -50,7 +54,7 @@ entity top_sstv is
         sw_mode    : in  std_logic;                     -- SW14 : '0' Robot 8, '1' Robot 36
         sw_couleur : in  std_logic;                     -- SW13 : '1' couleur (Robot 36)
         sw_x2      : in  std_logic;                     -- SW11 : son accelere x2
-        sw_x4      : in  std_logic;                     -- SW12 : son accelere x4 (prioritaire sur SW11)
+        sw_x4      : in  std_logic;                     -- SW12 : son accelere x4 (x8 avec SW11)
         led        : out std_logic_vector(15 downto 0);
         seg        : out std_logic_vector(6 downto 0);
         an         : out std_logic_vector(7 downto 0)
@@ -72,11 +76,12 @@ architecture Structural of top_sstv is
     signal div_1us   : integer range 0 to 99 := 0;
     signal tick_1us  : std_logic := '0';
 
-    -- vitesse : facteur k = pas (1, 2 ou 4) et base de temps du decodeur
-    signal pas       : integer range 1 to 4 := 1;
-    signal pas_d     : integer range 1 to 4 := 1;
+    -- vitesse : facteur k = pas (1, 2, 4 ou 8) et base de temps du decodeur
+    signal pas       : integer range 1 to 8 := 1;
+    signal pas_d     : integer range 1 to 8 := 1;
     signal chg_vit   : std_logic := '0';               -- 1 cycle quand la vitesse change
-    signal div_t     : integer range 0 to 99 := 0;
+    signal acc_t     : integer range 0 to 99 := 0;     -- accumulateur de phase de tick_t
+    signal mic_rapide: std_logic;                      -- '1' en x8 : micro a 3,125 MHz
     signal tick_t    : std_logic := '0';               -- '1' toutes les 1/k us
     signal led_dbg   : std_logic_vector(15 downto 0);
 
@@ -123,7 +128,7 @@ architecture Structural of top_sstv is
     signal hyst          : std_logic_vector(14 downto 0);
     signal sync_1200     : std_logic;
     signal sync_ligne    : std_logic;                       -- synchro donnee a luminance
-    signal cpt_libre     : integer range 0 to 15000003 := 0;
+    signal cpt_libre     : integer range 0 to 15000007 := 0;
     signal sync_libre    : std_logic := '0';
 
 begin
@@ -165,10 +170,13 @@ begin
     mode_r8 <= not sw_s2(4);
     couleur <= sw_s2(5) and sw_s2(4);      -- couleur seulement en Robot 36
 
-    -- facteur de vitesse : SW12 (x4) prioritaire sur SW11 (x2)
-    pas <= 4 when sw_s2(7) = '1' else
+    -- facteur de vitesse : SW12 SW11 = 00 : x1, 01 : x2, 10 : x4, 11 : x8
+    pas <= 8 when sw_s2(7) = '1' and sw_s2(6) = '1' else
+           4 when sw_s2(7) = '1' else
            2 when sw_s2(6) = '1' else
            1;
+
+    mic_rapide <= '1' when pas = 8 else '0';
 
     p_vit : process(clk_100mhz)
     begin
@@ -212,24 +220,25 @@ begin
     end process;
 
     ----------------------------------------------------------------------------
-    -- tick_t : base de temps du decodeur, '1' un cycle sur 100/k
-    --   x1 : toutes les 100 cycles (1 us), x2 : 50 (0,5 us), x4 : 25 (0,25 us)
+    -- tick_t : base de temps du decodeur, '1' en moyenne un cycle sur 100/k
+    --   x1 : 100 cycles (1 us), x2 : 50 (0,5 us), x4 : 25 (0,25 us),
+    --   x8 : 12 ou 13 en alternance (0,125 us en moyenne)
+    -- Accumulateur de phase : on ajoute k a chaque cycle ; quand on depasse
+    -- 100, on retire 100 et on emet un tick. Aucune derive, quel que soit k.
     ----------------------------------------------------------------------------
     p_tick_t : process(clk_100mhz)
-        variable lim : integer range 0 to 99;
     begin
         if rising_edge(clk_100mhz) then
-            case pas is
-                when 4      => lim := 24;
-                when 2      => lim := 49;
-                when others => lim := 99;
-            end case;
-            if rst = '1' or div_t >= lim then     -- ">=" : sur si la vitesse change en cours
-                div_t <= 0;
+            if rst = '1' then
+                acc_t  <= 0;
+                tick_t <= '0';
+            elsif acc_t + pas >= 100 then
+                acc_t  <= acc_t + pas - 100;
+                tick_t <= '1';
             else
-                div_t <= div_t + 1;
+                acc_t  <= acc_t + pas;
+                tick_t <= '0';
             end if;
-            if div_t = lim then tick_t <= '1'; else tick_t <= '0'; end if;
         end if;
     end process;
 
@@ -242,6 +251,7 @@ begin
             reset      => rst,
             data_pdm   => data_pdm,
             front_ech  => sw_s2(2),
+            rapide     => mic_rapide,       -- x8 : micro plus rapide
             clk_mic    => clk_mic,
             lr_sel     => lr_sel,
             pcm_data   => pcm_audio,
@@ -439,8 +449,9 @@ begin
             an       => an
         );
 
-    -- LED6 : vitesse x4, LED5 : vitesse x2 (LED5..7 sont libres dans debug_carte)
-    led(15 downto 7) <= led_dbg(15 downto 7);
+    -- LED7 : vitesse x8, LED6 : x4, LED5 : x2 (LED5..7 sont libres dans debug_carte)
+    led(15 downto 8) <= led_dbg(15 downto 8);
+    led(7)           <= '1' when pas = 8 else '0';
     led(6)           <= '1' when pas = 4 else '0';
     led(5)           <= '1' when pas = 2 else '0';
     led(4 downto 0)  <= led_dbg(4 downto 0);

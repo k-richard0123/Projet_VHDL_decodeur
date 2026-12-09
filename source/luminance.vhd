@@ -23,7 +23,7 @@
 --   Robot 8  : pas de palier, on est deja TROU_US dans la ligne -> on demarre
 --              SCAN_Y avec le compteur de temps (et x) deja avances.
 --
--- VITESSE x1 / x2 / x4 (entree "pas") :
+-- VITESSE x1 / x2 / x4 / x8 (entree "pas") :
 --   Le son est accelere d'un facteur k = pas (durees / k, frequences x k).
 --   Le compteur "timer" compte toujours en "cycles de reference" (10 ns du son
 --   NORMAL) mais avance de "pas" a chaque cycle 100 MHz : le temps s'ecoule
@@ -52,7 +52,7 @@ entity luminance is
         x_out    : out std_logic_vector(8 downto 0);     -- abscisse du pixel
         pix_val  : out std_logic;                        -- '1' 1 cycle : pixel pret a ecrire
         line_end : out std_logic;                        -- '1' 1 cycle : fin de la ligne
-        pas      : in  integer range 1 to 4 := 1         -- facteur de vitesse k (1, 2 ou 4)
+        pas      : in  integer range 1 to 8 := 1         -- facteur de vitesse k (1, 2, 4 ou 8)
     );
 end entity luminance;
 
@@ -72,7 +72,7 @@ architecture rtl of luminance is
 
     type etat_t is (ATTENTE, PALIER, SCAN_Y);
     signal etat    : etat_t := ATTENTE;
-    signal timer   : integer range 0 to R36_PALIER + 4 := 0;
+    signal timer   : integer range 0 to R36_PALIER + 8 := 0;
     signal x       : integer range 0 to 319 := 0;
     signal gris    : std_logic_vector(7 downto 0);
 
